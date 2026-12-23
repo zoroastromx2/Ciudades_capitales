@@ -176,6 +176,31 @@ input:focus-visible {
   font-weight: 600;
 }
 
+.contexto {
+  border-top: 1px solid var(--linea);
+  padding-top: 12px;
+}
+
+.contexto h2 {
+  color: var(--tinta-suave);
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  margin: 0 0 6px;
+  text-transform: uppercase;
+}
+
+.contexto .capa {
+  padding: 4px 4px;
+}
+
+.muestra-relieve {
+  background: linear-gradient(135deg, #cdbda5 0%, #f3eee3 45%, #a89680 100%);
+}
+
+.muestra-actualidad {
+  background: #7d95a4;
+}
+
 .capas-seccion {
   display: flex;
   flex: 1;
@@ -185,10 +210,9 @@ input:focus-visible {
 
 .capas-cabecera {
   align-items: baseline;
-  border-top: 1px solid var(--linea);
   display: flex;
   justify-content: space-between;
-  padding-top: 14px;
+  padding-top: 2px;
 }
 
 .capas-cabecera h2 {

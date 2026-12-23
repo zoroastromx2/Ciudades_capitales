@@ -35,6 +35,22 @@
         <p class="resumen-dato"><strong id="resumen-manzanas">—</strong> <span id="resumen-ha"></span></p>
       </section>
 
+      <section class="contexto" aria-label="Capas de contexto">
+        <h2>Contexto</h2>
+        <label class="capa">
+          <input id="chk-relieve" type="checkbox" checked>
+          <span class="muestra muestra-relieve"></span>
+          <span class="capa-nombre">Relieve</span>
+          <span class="capa-n">Hillshade</span>
+        </label>
+        <label class="capa">
+          <input id="chk-actualidad" type="checkbox" checked>
+          <span class="muestra muestra-actualidad"></span>
+          <span class="capa-nombre">Actualidad</span>
+          <span class="capa-n" id="actualidad-fecha">OSM</span>
+        </label>
+      </section>
+
       <section class="capas-seccion" aria-label="Capas">
         <div class="capas-cabecera">
           <h2>Capas</h2>
@@ -44,7 +60,7 @@
       </section>
 
       <footer class="pie">
-        Fuente: SIHCA · Export geoestadístico histórico
+        Histórico: SIHCA · Relieve: Copernicus GLO-30 · Actualidad: © OpenStreetMap (ODbL)
       </footer>
     </aside>
 
@@ -56,6 +72,8 @@
 
   <script src="vendor/leaflet/leaflet.js"></script>
   <script src="data/meta.js"></script>
+  <script src="data/hillshade.js"></script>
+  <script src="data/actualidad.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

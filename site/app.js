@@ -60,6 +60,73 @@
   var zoomRef = mapa.getZoom();
   L.control.scale({ imperial: false, position: 'bottomright' }).addTo(mapa);
 
+  mapa.createPane('paneFondo').style.zIndex = 200;
+  mapa.createPane('paneActualidad').style.zIndex = 405;
+  var rendererActualidad = L.canvas({ pane: 'paneActualidad', padding: 0.5 });
+
+  var capaRelieve = null;
+  if (window.SIHCA_HILLSHADE) {
+    capaRelieve = L.imageOverlay(window.SIHCA_HILLSHADE.url, window.SIHCA_HILLSHADE.bounds, {
+      pane: 'paneFondo',
+      opacity: 1,
+      interactive: false
+    }).addTo(mapa);
+  }
+
+  var capaActualidad = null;
+  var datosActualidad = window.SIHCA_ACTUALIDAD;
+  if (datosActualidad && datosActualidad.features && datosActualidad.features.length) {
+    capaActualidad = L.geoJSON(datosActualidad, {
+      renderer: rendererActualidad,
+      pane: 'paneActualidad',
+      style: function () {
+        return { color: '#4f6370', weight: 0.8, opacity: 0.5, fillColor: '#718b9a', fillOpacity: 0.22 };
+      },
+      interactive: true
+    });
+    capaActualidad.bindTooltip('Actualidad · suelo urbano (OpenStreetMap)', {
+      sticky: true,
+      direction: 'top',
+      className: 'tooltip-sihca',
+      opacity: 0.96
+    });
+    capaActualidad.addTo(mapa);
+    mapa.attributionControl.addAttribution('Actualidad: © OpenStreetMap');
+  }
+
+  var chkRelieve = $('chk-relieve');
+  if (!capaRelieve && chkRelieve) {
+    chkRelieve.disabled = true;
+    chkRelieve.checked = false;
+  }
+  if (chkRelieve) {
+    chkRelieve.addEventListener('change', function () {
+      if (!capaRelieve) return;
+      if (chkRelieve.checked) capaRelieve.addTo(mapa);
+      else mapa.removeLayer(capaRelieve);
+    });
+  }
+
+  var chkActualidad = $('chk-actualidad');
+  if (!capaActualidad && chkActualidad) {
+    chkActualidad.disabled = true;
+    chkActualidad.checked = false;
+  }
+  if (chkActualidad) {
+    chkActualidad.addEventListener('change', function () {
+      if (!capaActualidad) return;
+      if (chkActualidad.checked) capaActualidad.addTo(mapa);
+      else mapa.removeLayer(capaActualidad);
+    });
+  }
+  if (capaActualidad && datosActualidad.fecha) {
+    var fechaActualidad = $('actualidad-fecha');
+    if (fechaActualidad) {
+      fechaActualidad.textContent = 'OSM ' + String(datosActualidad.fecha).slice(0, 4);
+      fechaActualidad.title = 'OpenStreetMap (ODbL), ' + datosActualidad.fecha;
+    }
+  }
+
   function pxEtiqueta(altura, zoom) {
     // La altura fija el tamaño máximo en pantalla (los títulos 40 se topan a 18).
     // Al acercar ya no crece; al alejar se encoge junto con el mapa (sin mínimo).

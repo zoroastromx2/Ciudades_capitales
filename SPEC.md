@@ -36,10 +36,11 @@ Regla de capa: el tipo de capa se identifica por `layer` y su nombre por `capas.
 
 ## Tech Stack
 
-- **Build:** Python 3.15 (`C:\Python315\python.exe`) + `duckdb` (extensión `spatial`) + `pyarrow`.
+- **Build:** Python 3.15 (`C:\Python315\python.exe`) + `duckdb` (extensión `spatial`) + `pyarrow`; `scripts/build_context.py` usa `numpy`, `rasterio` y `Pillow` para el relieve y `urllib` para OpenStreetMap.
 - **Web:** HTML + CSS + JavaScript vanilla (sin framework, sin bundler, sin npm).
 - **Mapa:** Leaflet 1.9.4 con `preferCanvas: true`, copiado en `site/vendor/leaflet/` (sin CDN en tiempo de ejecución).
-- **Datos generados:** `site/data/meta.js` y `site/data/cortes/NN.js`, cada uno registra su contenido en `window.SIHCA_META` / `window.SIHCA_CORTES`.
+- **Datos generados:** `site/data/meta.js` y `site/data/cortes/NN.js` (`window.SIHCA_META` / `window.SIHCA_CORTES`); `site/data/hillshade.js` + `hillshade.webp` (`window.SIHCA_HILLSHADE`) y `site/data/actualidad.js` (`window.SIHCA_ACTUALIDAD`).
+- **Contexto:** hillshade estático de Copernicus DEM GLO-30 (ESA) recortado al área de Aguascalientes; capa de actualidad con polígonos `landuse` de OpenStreetMap (ODbL, instantánea 2026-12-23) empaquetados localmente. `MG_MR` no se usa como "actualidad" porque sus manzanas `MG` son idénticas al corte 09 (1993).
 - **Coordenadas:** transformadas a EPSG:4326 y redondeadas a 6 decimales (~0.11 m).
 
 ## Comandos
@@ -47,6 +48,9 @@ Regla de capa: el tipo de capa se identifica por `layer` y su nombre por `capas.
 ```powershell
 # Generar datos estáticos desde la fuente
 C:\Python315\python.exe scripts\build_data.py --source "E:\Disco D\IRIS 4.0\2026\SIHCA\EXPORT_GEO" --city AGUASCA --out site\data
+
+# Generar fondo de relieve (Copernicus GLO-30) y actualidad (OpenStreetMap)
+C:\Python315\python.exe scripts\build_context.py --out site\data --cache "%TEMP%\sihca_contexto"
 
 # Pruebas de integridad de los datos generados
 C:\Python315\python.exe -m unittest discover -s tests -v
@@ -61,21 +65,25 @@ C:\Python315\python.exe -m http.server 8000 --directory site
 SPEC.md
 scripts/
   build_data.py        # parquet -> site/data/*.js (DuckDB spatial)
+  build_context.py     # Copernicus GLO-30 -> hillshade.webp + OSM -> actualidad.js
 site/
   index.html           # página estática
-  app.js               # Leaflet + línea de tiempo + capas
+  app.js               # Leaflet + línea de tiempo + capas + contexto
   style.css
   vendor/leaflet/      # Leaflet 1.9.4 local (js, css, images)
-  data/                # generado por build_data.py
-    meta.js            # ciudad, cortes/años, catálogo de capas, bbox, stats
+  data/                # generado por build_data.py y build_context.py
+    meta.js            # ciudad, cortes/años/títulos, catálogo de capas, bbox, stats
     cortes/01.js … 09.js
+    hillshade.js/.webp # relieve Copernicus
+    actualidad.js      # polígonos urbanos OpenStreetMap
 tests/
   test_data.py         # unittest de integridad y fidelidad vs fuente
 ```
 
 ## Comportamiento de la página
 
-- **Mapa:** sin capas base externas (fondo neutro); encuadre fijo a la unión de todos los cortes para que el crecimiento sea comparable; control de escala; render en canvas. El bloque de título y el símbolo decorativo originales ya no se dibujan en el mapa.
+- **Mapa:** sin capas base externas en línea; encuadre fijo a la unión de todos los cortes para que el crecimiento sea comparable; control de escala; render en canvas. El bloque de título y el símbolo decorativo originales ya no se dibujan en el mapa.
+- **Contexto:** sección "Contexto" con dos casillas encendidas por defecto: **Relieve** (`L.imageOverlay` del hillshade en pane inferior, cubre el encuadre completo) y **Actualidad** (polígonos `landuse` de OpenStreetMap en gris azulado tenue, pane debajo de las manzanas históricas). Atribución visible: Copernicus GLO-30 (ESA) y © OpenStreetMap (ODbL).
 - **Título del corte:** el encabezado del panel muestra el título histórico del corte tomado de `meta.cortes[].titulo` ("Villa de la Asunción" en 1575, "Villa de Nuestra Señora de la Asunción de las Aguascalientes" en 1625, "Villa de Aguascalientes" en 1750, "Ciudad de Aguascalientes" de 1857 a 1993), con el año como dato aparte.
 - **Línea de tiempo:** slider 0..8, botones anterior/siguiente, botón reproducir/pausar (1.2 s por corte), año visible en grande. El año se toma de `corte_txt`, no se escribe a mano.
 - **Cortes:** un solo corte visible a la vez. Al cambiar de corte se carga `cortes/NN.js` si no estaba cargado y se reemplazan las capas (sin acumular).
@@ -128,7 +136,7 @@ if (!capa || !visibles.has(capa.layer)) return;
 4. Cada capa se identifica por `layer` y muestra el `nombre` de `capas` (Manzana, Cuerpos de agua, Río, etc.); activarlas/desactivarlas funciona en todos los cortes.
 5. La Manzana se ve por defecto y el cambio 1575 → 1993 muestra el crecimiento (19 → 4,933 polígonos de layer `012`, incluidos 23 círculos de la tabla `C`; 4.4 → 3,698.9 ha).
 6. Reproducir recorre los cortes automáticamente; slider, anterior/siguiente y teclado funcionan.
-7. El sitio completo pesa < 8 MB y se publica copiando `site/` a cualquier hosting estático.
+7. El fondo de relieve y la capa de actualidad se muestran por defecto, se pueden encender/apagar sin errores y funcionan offline (sin peticiones externas); el sitio completo pesa < 8 MB y se publica copiando `site/` a cualquier hosting estático.
 
 ## Out of Scope (Deferred)
 
