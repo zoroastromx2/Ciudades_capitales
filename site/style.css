@@ -197,12 +197,16 @@ input:focus-visible {
   background: linear-gradient(135deg, #cdbda5 0%, #f3eee3 45%, #a89680 100%);
 }
 
-.muestra-satelite {
-  background: linear-gradient(135deg, #3f5c3b 0%, #927e5c 50%, #3d6489 100%);
+.muestra-mapa-base {
+  background: linear-gradient(135deg, #f7f5f0 0%, #d9dde1 60%, #c7d5df 100%);
 }
 
 .muestra-actualidad {
   background: #7d95a4;
+}
+
+.capa-mapa-base {
+  filter: grayscale(0.55) brightness(1.06) contrast(0.9);
 }
 
 .capas-seccion {

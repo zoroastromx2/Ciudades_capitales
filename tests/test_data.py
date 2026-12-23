@@ -93,18 +93,26 @@ class TestDatosGenerados(unittest.TestCase):
             for f in fc["features"]:
                 recorrer_coords(f["geometry"]["coordinates"], revisar)
 
-    def test_recursos_locales_y_satelite_opcional(self):
+    def test_recursos_locales_y_contexto(self):
         html = (SITE / "index.html").read_text(encoding="utf-8")
         for ref in re.findall(r'(?:src|href)="([^"]+)"', html):
             self.assertFalse(ref.startswith("/") or ref.startswith("//"), ref)
             self.assertTrue((SITE / ref).is_file(), f"referencia rota en index.html: {ref}")
         self.assertIn('src="data/hillshade.js"', html)
         self.assertIn('src="data/actualidad.js"', html)
-        tag = re.search(r'<input id="chk-satelite"[^>]*>', html)
+        self.assertIn('id="chk-relieve"', html)
+        self.assertIn('id="chk-mapa-base"', html)
+        self.assertIn('id="chk-actualidad"', html)
+        self.assertNotIn('id="chk-satelite"', html)
+        tag = re.search(r'<input id="chk-mapa-base"[^>]*>', html)
         self.assertIsNotNone(tag)
-        self.assertNotIn("checked", tag.group(0))
+        self.assertIn("checked", tag.group(0))
+        tag_rel = re.search(r'<input id="chk-relieve"[^>]*>', html)
+        self.assertIsNotNone(tag_rel)
+        self.assertNotIn("checked", tag_rel.group(0))
         app = (SITE / "app.js").read_text(encoding="utf-8")
-        self.assertIn("server.arcgisonline.com/ArcGIS/rest/services/World_Imagery", app)
+        self.assertNotIn("arcgisonline", app)
+        self.assertIn("tile.openstreetmap.org", app)
         self.assertIn("© OpenStreetMap", app)
 
     def test_peso_sitio(self):
