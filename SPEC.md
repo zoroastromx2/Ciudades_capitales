@@ -13,7 +13,7 @@ Publicar una página web que muestre el crecimiento urbano de Aguascalientes a t
 1. V1 cubre solo Aguascalientes (`AGUASCA`), cortes `01`–`09` (confirmado: primera etapa). El pipeline queda parametrizado por ciudad para agregar las demás capitales después.
 2. V1 no incluye `MG_MR` (Marco Geoestadístico / Marco de Referencia) (confirmado: no por el momento).
 3. De los dos formatos equivalentes se lee **parquet** con DuckDB (spatial). El GeoPackage no se usa en el build.
-4. La página debe funcionar sin internet, abriéndose directamente desde el sistema de archivos. Por eso los datos se generan como archivos `.js` (no `fetch` de JSON, que falla en `file://`) y Leaflet se incluye localmente.
+4. El sitio ya está publicado en GitHub Pages, así que la restricción de funcionar sin internet **ya no aplica**. Los datos base siguen siendo archivos `.js` locales (también permite abrir con `file://`) y Leaflet se incluye localmente; se permite una capa opcional de satélite en línea (Esri World Imagery) que solo se descarga al activarla.
 5. Se elige **carpeta estática `site/`** (mejor que un único HTML): permite cargar un corte por demanda, es editable y se publica igual en cualquier hosting estático; también abre con doble clic.
 6. Los códigos numéricos de `capas.color` son índices de la paleta IRIS original, sin RGB en la exportación; se aprueba la paleta propia agrupada por ese código.
 7. Se muestran todos los rasgos de las tablas vectoriales de cada corte; `bloques_texto` se muestra como etiqueta de una línea juntando sus `cadenaN` activos no vacíos.
@@ -40,7 +40,7 @@ Regla de capa: el tipo de capa se identifica por `layer` y su nombre por `capas.
 - **Web:** HTML + CSS + JavaScript vanilla (sin framework, sin bundler, sin npm).
 - **Mapa:** Leaflet 1.9.4 con `preferCanvas: true`, copiado en `site/vendor/leaflet/` (sin CDN en tiempo de ejecución).
 - **Datos generados:** `site/data/meta.js` y `site/data/cortes/NN.js` (`window.SIHCA_META` / `window.SIHCA_CORTES`); `site/data/hillshade.js` + `hillshade.webp` (`window.SIHCA_HILLSHADE`) y `site/data/actualidad.js` (`window.SIHCA_ACTUALIDAD`).
-- **Contexto:** hillshade estático de Copernicus DEM GLO-30 (ESA) recortado al área de Aguascalientes; capa de actualidad con polígonos `landuse` de OpenStreetMap (ODbL, instantánea 2026-12-23) empaquetados localmente. `MG_MR` no se usa como "actualidad" porque sus manzanas `MG` son idénticas al corte 09 (1993).
+- **Contexto:** hillshade estático de Copernicus DEM GLO-30 (ESA) recortado al área de Aguascalientes; capa de actualidad con polígonos `landuse` de OpenStreetMap (ODbL, instantánea 2026-12-23) empaquetados localmente; capa opcional de satélite en línea con Esri World Imagery (`server.arcgisonline.com`, atribución Esri/Maxar/Earthstar). `MG_MR` no se usa como "actualidad" porque sus manzanas `MG` son idénticas al corte 09 (1993).
 - **Coordenadas:** transformadas a EPSG:4326 y redondeadas a 6 decimales (~0.11 m).
 
 ## Comandos
@@ -82,8 +82,8 @@ tests/
 
 ## Comportamiento de la página
 
-- **Mapa:** sin capas base externas en línea; encuadre fijo a la unión de todos los cortes para que el crecimiento sea comparable; control de escala; render en canvas. El bloque de título y el símbolo decorativo originales ya no se dibujan en el mapa.
-- **Contexto:** sección "Contexto" con dos casillas encendidas por defecto: **Relieve** (`L.imageOverlay` del hillshade en pane inferior, cubre el encuadre completo) y **Actualidad** (polígonos `landuse` de OpenStreetMap en gris azulado tenue, pane debajo de las manzanas históricas). Atribución visible: Copernicus GLO-30 (ESA) y © OpenStreetMap (ODbL).
+- **Mapa:** encuadre fijo a la unión de todos los cortes para que el crecimiento sea comparable; control de escala; render en canvas. El bloque de título y el símbolo decorativo originales ya no se dibujan en el mapa.
+- **Contexto:** sección "Contexto" con tres casillas: **Relieve** (encendida; `L.imageOverlay` del hillshade local, pane inferior, cubre el encuadre completo), **Satélite** (apagada; `L.tileLayer` de Esri World Imagery en línea, solo carga tiles al activarla, pane entre relieve y vectores) y **Actualidad** (encendida; polígonos `landuse` de OpenStreetMap locales en gris azulado tenue, pane debajo de las manzanas históricas). Atribución visible: Copernicus GLO-30 (ESA), © OpenStreetMap (ODbL) y Esri/Maxar/Earthstar cuando el satélite está activo.
 - **Título del corte:** el encabezado del panel muestra el título histórico del corte tomado de `meta.cortes[].titulo` ("Villa de la Asunción" en 1575, "Villa de Nuestra Señora de la Asunción de las Aguascalientes" en 1625, "Villa de Aguascalientes" en 1750, "Ciudad de Aguascalientes" de 1857 a 1993), con el año como dato aparte.
 - **Línea de tiempo:** slider 0..8, botones anterior/siguiente, botón reproducir/pausar (1.2 s por corte), año visible en grande. El año se toma de `corte_txt`, no se escribe a mano.
 - **Cortes:** un solo corte visible a la vez. Al cambiar de corte se carga `cortes/NN.js` si no estaba cargado y se reemplazan las capas (sin acumular).
@@ -126,23 +126,23 @@ if (!capa || !visibles.has(capa.layer)) return;
 
 - **Always:** leer la fuente en modo solo lectura; regenerar `site/data/` con el script; nombres y años desde `capas`; UI en español; correr tests antes de cerrar cambios.
 - **Ask first:** agregar dependencias (npm, otra librería de mapa, CDN), incluir más ciudades o `MG_MR`, cambiar el formato de datos generado, agregar gráficas.
-- **Never:** copiar/modificar el export original dentro del repo; requerir backend, base de datos o peticiones de red en tiempo de ejecución; renombrar códigos de capa o descartar rasgos en silencio.
+- **Never:** copiar/modificar el export original dentro del repo; requerir backend o base de datos; usar fuentes externas sin su atribución; renombrar códigos de capa o descartar rasgos en silencio.
 
 ## Criterios de éxito
 
-1. `site/index.html` abre con doble clic (`file://`), sin internet, sin errores de consola y sin peticiones externas.
+1. `site/index.html` abre con doble clic (`file://`) y en GitHub Pages, sin errores de consola; los recursos base son locales y la capa Satélite opcional carga tiles de Esri solo al activarse.
 2. La línea de tiempo muestra los 9 cortes con años 1575, 1625, 1750, 1857, 1900, 1927, 1948, 1970, 1993 derivados de la fuente.
 3. No se pierde ningún rasgo cartográfico: los conteos por corte y capa coinciden con los parquet de origen descontando solo el símbolo decorativo (15 rasgos por corte) y los textos del título (2–3 por corte), que pasan a la interfaz.
 4. Cada capa se identifica por `layer` y muestra el `nombre` de `capas` (Manzana, Cuerpos de agua, Río, etc.); activarlas/desactivarlas funciona en todos los cortes.
 5. La Manzana se ve por defecto y el cambio 1575 → 1993 muestra el crecimiento (19 → 4,933 polígonos de layer `012`, incluidos 23 círculos de la tabla `C`; 4.4 → 3,698.9 ha).
 6. Reproducir recorre los cortes automáticamente; slider, anterior/siguiente y teclado funcionan.
-7. El fondo de relieve y la capa de actualidad se muestran por defecto, se pueden encender/apagar sin errores y funcionan offline (sin peticiones externas); el sitio completo pesa < 8 MB y se publica copiando `site/` a cualquier hosting estático.
+7. El fondo de relieve y la capa de actualidad se muestran por defecto, la capa de satélite está disponible y apagada por defecto; las tres se pueden encender/apagar sin errores; el sitio completo pesa < 8 MB y se publica en GitHub Pages.
 
 ## Out of Scope (Deferred)
 
 - Las otras 31 capitales y selector de ciudad — V2 (el build ya acepta `--city`).
 - `MG_MR`: límite municipal, AGEB y capas históricas A–I (Marco de Referencia) — V2.
-- Capas base / ortofotos / internet — no aportan al crecimiento histórico y rompen el modo offline.
+- Otras capas base en línea (OSM estándar, ortofotos INEGI) y el marco geoestadístico INEGI vigente — V2; ya se incluyó el satélite Esri opcional.
 - Gráficas de evolución, comparación entre ciudades, búsqueda y exportar/descargar — V2.
 - Tiles vectoriales (PMTiles) o simplificación de geometrías — solo si crece el volumen o el rendimiento móvil lo exige.
 - Edición de datos, cargas de archivos, cuentas de usuario y cualquier backend.

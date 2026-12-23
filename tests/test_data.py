@@ -93,14 +93,19 @@ class TestDatosGenerados(unittest.TestCase):
             for f in fc["features"]:
                 recorrer_coords(f["geometry"]["coordinates"], revisar)
 
-    def test_sin_urls_externas_en_tiempo_de_ejecucion(self):
-        for rel in ["index.html", "app.js", "style.css"]:
-            texto = (SITE / rel).read_text(encoding="utf-8")
-            self.assertNotRegex(texto, r"https?://", f"{rel} contiene una URL externa")
+    def test_recursos_locales_y_satelite_opcional(self):
         html = (SITE / "index.html").read_text(encoding="utf-8")
         for ref in re.findall(r'(?:src|href)="([^"]+)"', html):
             self.assertFalse(ref.startswith("/") or ref.startswith("//"), ref)
             self.assertTrue((SITE / ref).is_file(), f"referencia rota en index.html: {ref}")
+        self.assertIn('src="data/hillshade.js"', html)
+        self.assertIn('src="data/actualidad.js"', html)
+        tag = re.search(r'<input id="chk-satelite"[^>]*>', html)
+        self.assertIsNotNone(tag)
+        self.assertNotIn("checked", tag.group(0))
+        app = (SITE / "app.js").read_text(encoding="utf-8")
+        self.assertIn("server.arcgisonline.com/ArcGIS/rest/services/World_Imagery", app)
+        self.assertIn("© OpenStreetMap", app)
 
     def test_peso_sitio(self):
         total = sum(p.stat().st_size for p in SITE.rglob("*") if p.is_file())

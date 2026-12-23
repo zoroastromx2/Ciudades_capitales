@@ -61,8 +61,25 @@
   L.control.scale({ imperial: false, position: 'bottomright' }).addTo(mapa);
 
   mapa.createPane('paneFondo').style.zIndex = 200;
+  mapa.createPane('paneSatelite').style.zIndex = 250;
   mapa.createPane('paneActualidad').style.zIndex = 405;
   var rendererActualidad = L.canvas({ pane: 'paneActualidad', padding: 0.5 });
+
+  var capaSatelite = L.tileLayer(
+    'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+    {
+      pane: 'paneSatelite',
+      maxZoom: 19,
+      attribution: 'Satélite © Esri, Maxar, Earthstar Geographics'
+    }
+  );
+  var chkSatelite = $('chk-satelite');
+  if (chkSatelite) {
+    chkSatelite.addEventListener('change', function () {
+      if (chkSatelite.checked) capaSatelite.addTo(mapa);
+      else mapa.removeLayer(capaSatelite);
+    });
+  }
 
   var capaRelieve = null;
   if (window.SIHCA_HILLSHADE) {
