@@ -1,0 +1,350 @@
+#!/usr/bin/env python3
+"""Genera los datos estáticos (site/data/*.js) desde el export parquet de SIHCA."""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+from pathlib import Path
+
+import duckdb
+import pyarrow.parquet as pq
+
+DEFAULT_SOURCE = Path(r"E:\Disco D\IRIS 4.0\2026\SIHCA\EXPORT_GEO")
+NOMBRES_CIUDAD = {"AGUASCA": "Aguascalientes"}
+
+# AGUASCA: gráfico decorativo (cerro/cruz) repetido en layer 012 en todos los cortes:
+# 2 arcos (tabla A) + 13 polilíneas de 2 vértices (tabla P) alrededor del título del mapa.
+SIMBOLO_ARCOS = ((771543.6494426727, 2429638.6216011047), (772572.3507509232, 2429719.29120636))
+SIMBOLO_POLILINEA_BBOX = (771200.0, 2428200.0, 772900.0, 2429700.0)
+TITULO_LAYER = "012"
+CONECTORES_TITULO = {"de", "del", "la", "las", "los", "y"}
+ACENTOS_TITULO = {"asuncion": "Asunción"}
+
+
+def es_simbolo_arco(layer, cuadro_x, cuadro_y) -> bool:
+    if str(layer) != "012" or cuadro_x is None or cuadro_y is None:
+        return False
+    return any(abs(float(cuadro_x) - cx) < 0.5 and abs(float(cuadro_y) - cy) < 0.5 for cx, cy in SIMBOLO_ARCOS)
+
+
+def es_simbolo_polilinea(layer, n_vertices, minx, miny, maxx, maxy) -> bool:
+    if str(layer) != "012" or n_vertices != 2:
+        return False
+    x0, y0, x1, y1 = SIMBOLO_POLILINEA_BBOX
+    return minx >= x0 and maxx <= x1 and miny >= y0 and maxy <= y1
+
+
+def construir_titulo(lineas: list[tuple[float, str]]) -> str:
+    """Arma el nombre histórico de la ciudad desde los textos de título (capa 012)."""
+    partes = []
+    for _, texto in sorted(lineas, key=lambda t: -t[0]):
+        limpio = re.sub(r"\bEN\s+EL\s+AÑO\s+DE\s+\d{4}\b", " ", texto or "", flags=re.IGNORECASE)
+        limpio = re.sub(r"\s+", " ", limpio).strip(" ,.;")
+        if limpio:
+            partes.append(limpio)
+    palabras = []
+    for i, palabra in enumerate(" ".join(partes).split()):
+        low = palabra.lower()
+        if i > 0 and low in CONECTORES_TITULO:
+            palabras.append(low)
+        else:
+            palabras.append(ACENTOS_TITULO.get(low, low.capitalize()))
+    return " ".join(palabras)
+
+
+def detectar_crs(parquet_path: Path) -> str:
+    meta = pq.read_metadata(parquet_path).metadata or {}
+    raw = meta.get(b"geo")
+    if not raw:
+        return "EPSG:4326"
+    geo = json.loads(raw)
+    crs = geo["columns"]["geometry"]["crs"]
+    code = crs.get("id", {}).get("code") or crs.get("base_crs", {}).get("id", {}).get("code")
+    if code is None:
+        raise ValueError(f"No se pudo leer el CRS de {parquet_path}")
+    return f"EPSG:{code}"
+
+
+def etiqueta_bloque(fila: dict) -> tuple[str, int, float] | None:
+    partes, alturas, angulo = [], [], 0
+    for i in range(1, 6):
+        if fila[f"act_tex{i}"] and (fila[f"cadena{i}"] or "").strip():
+            partes.append(fila[f"cadena{i}"].strip())
+            alturas.append(fila[f"altura{i}"] or 7)
+            if not angulo:
+                angulo = fila[f"angulo{i}"] or 0
+    if not partes:
+        return None
+    return " ".join(partes), max(alturas), round(float(angulo) / 10.0, 1)
+
+
+def grados(angulo) -> float:
+    # Verificado en AGUASCA: rango 0..3600 con maximo exacto 3600 => decimas de grado, no radianes.
+    return round(float(angulo or 0) / 10.0, 1)
+
+
+def redondear_coords(c):
+    if isinstance(c[0], (int, float)):
+        return [round(float(v), 6) for v in c]
+    return [redondear_coords(x) for x in c]
+
+
+def extender_bounds(coords, b: list[float], tiene: list[bool]) -> None:
+    if isinstance(coords[0], (int, float)):
+        lon, lat = coords
+        if not tiene[0]:
+            b[:] = [lon, lat, lon, lat]
+            tiene[0] = True
+        else:
+            b[0] = min(b[0], lon)
+            b[1] = min(b[1], lat)
+            b[2] = max(b[2], lon)
+            b[3] = max(b[3], lat)
+        return
+    for c in coords:
+        extender_bounds(c, b, tiene)
+
+
+def nueva_stat() -> dict:
+    return {"n": 0, "n_pol": 0, "n_line": 0, "n_point": 0, "area_ha": 0.0}
+
+
+def sumar_stat(stats: dict, layer: str, familia: str, area_ha: float = 0.0) -> None:
+    st = stats.setdefault(layer, nueva_stat())
+    st["n"] += 1
+    if familia == "Polygon":
+        st["n_pol"] += 1
+        st["area_ha"] += area_ha
+    elif familia == "Line":
+        st["n_line"] += 1
+    else:
+        st["n_point"] += 1
+
+
+def consultar_corte(con: duckdb.DuckDBPyConnection, carpeta: Path, crs: str) -> tuple[list[dict], dict, list[float], str]:
+    paralela = str(carpeta).replace("\\", "/")
+
+    features: list[dict] = []
+    stats: dict[str, dict] = {}
+    bounds = [0.0, 0.0, 0.0, 0.0]
+    tiene_bounds = [False]
+    titulo_lineas: list[tuple[float, str]] = []
+    geom_expr = f"ST_AsGeoJSON(ST_Transform(geometry, '{crs}', 'EPSG:4326'))"
+
+    def agregar(layer, props, gj, familia, area_ha=0.0):
+        if gj is None:
+            return
+        geom = json.loads(gj)
+        geom["coordinates"] = redondear_coords(geom["coordinates"])
+        p = {"layer": layer, **{k: v for k, v in props.items() if v is not None and v != ""}}
+        features.append({"type": "Feature", "properties": p, "geometry": geom})
+        sumar_stat(stats, layer, familia, area_ha)
+        extender_bounds(geom["coordinates"], bounds, tiene_bounds)
+
+    # Polígonos (incluye areas para la estadistica)
+    filas = con.execute(
+        f"""SELECT layer, tabla, num_id, {geom_expr}, ST_Area(geometry) / 10000.0
+            FROM read_parquet('{paralela}/poligonos.parquet')""",
+    ).fetchall()
+    for layer, tabla, num_id, gj, area_ha in filas:
+        agregar(layer, {"tabla": tabla, "num_id": num_id}, gj, "Polygon", float(area_ha or 0.0))
+
+    # Polilíneas (se omite el símbolo decorativo del título)
+    archivo = carpeta / "polilineas.parquet"
+    if archivo.exists():
+        filas = con.execute(
+            f"""SELECT layer, num_id, n_vertices,
+                       ST_XMin(geometry), ST_YMin(geometry), ST_XMax(geometry), ST_YMax(geometry), {geom_expr}
+                FROM read_parquet('{paralela}/polilineas.parquet')"""
+        ).fetchall()
+        for layer, num_id, n_vertices, minx, miny, maxx, maxy, gj in filas:
+            if es_simbolo_polilinea(layer, n_vertices, minx, miny, maxx, maxy):
+                continue
+            agregar(layer, {"tabla": "P", "num_id": num_id}, gj, "Line")
+
+    # Líneas
+    archivo = carpeta / "lineas.parquet"
+    if archivo.exists():
+        filas = con.execute(f"SELECT layer, {geom_expr} FROM read_parquet('{paralela}/lineas.parquet')").fetchall()
+        for layer, gj in filas:
+            agregar(layer, {"tabla": "L"}, gj, "Line")
+
+    # Arcos (se omiten los 2 arcos decorativos del título)
+    archivo = carpeta / "arcos.parquet"
+    if archivo.exists():
+        filas = con.execute(
+            f"SELECT layer, cuadro_x, cuadro_y, {geom_expr} FROM read_parquet('{paralela}/arcos.parquet')"
+        ).fetchall()
+        for layer, cuadro_x, cuadro_y, gj in filas:
+            if es_simbolo_arco(layer, cuadro_x, cuadro_y):
+                continue
+            agregar(layer, {"tabla": "A"}, gj, "Line")
+
+    # Puntos: rasgos
+    archivo = carpeta / "rasgos.parquet"
+    if archivo.exists():
+        filas = con.execute(
+            f"""SELECT layer, clave_r, nombre, concepto, {geom_expr}
+                FROM read_parquet('{paralela}/rasgos.parquet')"""
+        ).fetchall()
+        for layer, clave_r, nombre, concepto, gj in filas:
+            etiqueta = nombre or concepto or clave_r
+            agregar(layer, {"tabla": "R", "etiqueta": etiqueta}, gj, "Point")
+
+    # Puntos: textos de una línea (angulo en décimas de grado)
+    # Los textos del layer 012 son el bloque de título del mapa: se usan para el título del corte y no se dibujan.
+    archivo = carpeta / "textos.parquet"
+    if archivo.exists():
+        filas = con.execute(
+            f"""SELECT layer, cadena, altura, angulo, ST_Y(geometry), {geom_expr}
+                FROM read_parquet('{paralela}/textos.parquet')"""
+        ).fetchall()
+        for layer, cadena, altura, angulo, y, gj in filas:
+            if str(layer) == TITULO_LAYER:
+                titulo_lineas.append((float(y or 0.0), cadena or ""))
+                continue
+            agregar(
+                layer,
+                {"tabla": "T", "etiqueta": cadena, "angulo": grados(angulo), "altura": altura},
+                gj,
+                "Point",
+            )
+
+    # Puntos: bloques de texto (solo los que tienen texto activo)
+    archivo = carpeta / "bloques_texto.parquet"
+    if archivo.exists():
+        cols = [
+            "layer",
+            "act_tex1", "act_tex2", "act_tex3", "act_tex4", "act_tex5",
+            "cadena1", "cadena2", "cadena3", "cadena4", "cadena5",
+            "altura1", "altura2", "altura3", "altura4", "altura5",
+            "angulo1", "angulo2", "angulo3", "angulo4", "angulo5",
+        ]
+        filas = con.execute(
+            f"SELECT {', '.join(cols)}, {geom_expr} FROM read_parquet('{paralela}/bloques_texto.parquet')"
+        ).fetchall()
+        for fila in filas:
+            datos = dict(zip(cols, fila[:-1]))
+            bloque = etiqueta_bloque(datos)
+            if bloque is None:
+                continue
+            etiqueta, altura, angulo = bloque
+            agregar(
+                datos["layer"],
+                {"tabla": "B", "etiqueta": etiqueta, "angulo": angulo, "altura": altura},
+                fila[-1],
+                "Point",
+            )
+
+    for st in stats.values():
+        st["area_ha"] = round(st["area_ha"], 1)
+    return features, stats, bounds, construir_titulo(titulo_lineas)
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description="Genera site/data desde el export parquet de SIHCA")
+    ap.add_argument("--source", type=Path, default=DEFAULT_SOURCE)
+    ap.add_argument("--city", default="AGUASCA")
+    ap.add_argument("--out", type=Path, default=Path("site/data"))
+    args = ap.parse_args()
+
+    ciudad_dir = args.source / args.city
+    if not ciudad_dir.is_dir():
+        raise SystemExit(f"No existe la carpeta de ciudad: {ciudad_dir}")
+
+    cortes_dirs = sorted(
+        p for p in ciudad_dir.iterdir() if p.is_dir() and re.fullmatch(r"\d{2}", p.name) and (p / "parquet").is_dir()
+    )
+    if not cortes_dirs:
+        raise SystemExit(f"No se encontraron cortes NN/parquet en {ciudad_dir}")
+
+    con = duckdb.connect()
+    con.execute("LOAD spatial; SET geometry_always_xy = true;")
+
+    crs = detectar_crs(cortes_dirs[0] / "parquet" / "poligonos.parquet")
+    if not re.fullmatch(r"EPSG:\d+", crs):
+        raise SystemExit(f"CRS inesperado: {crs}")
+
+    out_dir: Path = args.out
+    cortes_out = out_dir / "cortes"
+    cortes_out.mkdir(parents=True, exist_ok=True)
+    for viejo in cortes_out.glob("*.js"):
+        viejo.unlink()
+
+    meta = {
+        "ciudad": NOMBRES_CIUDAD.get(args.city, args.city),
+        "localidad": args.city,
+        "crs_origen": crs,
+        "bounds": None,
+        "cortes": [],
+        "capas": [],
+    }
+    catalogo: dict[str, dict] = {}
+    bounds_global = [0.0, 0.0, 0.0, 0.0]
+    tiene_global = [False]
+    total_features = 0
+
+    for carpeta in cortes_dirs:
+        corte = carpeta.name
+        capas_rows = con.execute(
+            "SELECT corte, corte_txt FROM read_parquet(?) GROUP BY 1, 2",
+            [str(carpeta / "parquet" / "capas.parquet").replace("\\", "/")],
+        ).fetchone()
+        if not capas_rows:
+            raise SystemExit(f"capas.parquet vacío en {carpeta}")
+        _, anio = capas_rows
+
+        features, stats, bounds, titulo = consultar_corte(con, carpeta / "parquet", crs)
+        total_features += len(features)
+
+        capas = con.execute(
+            "SELECT layer, nombre, color, activo, tipo FROM read_parquet(?) ORDER BY layer",
+            [str(carpeta / "parquet" / "capas.parquet").replace("\\", "/")],
+        ).fetchall()
+        capas_json = [
+            {"layer": l, "nombre": n, "color": str(c), "activo": bool(a), "tipo": t}
+            for l, n, c, a, t in capas
+        ]
+        for c in capas_json:
+            prev = catalogo.setdefault(c["layer"], {"layer": c["layer"], "nombre": c["nombre"], "color": c["color"]})
+            if prev["nombre"] != c["nombre"] or prev["color"] != c["color"]:
+                raise SystemExit(f"Metadatos inconsistentes para layer {c['layer']} en corte {corte}")
+
+        fc = {"type": "FeatureCollection", "features": features}
+        contenido = (
+            "window.SIHCA_CORTES = window.SIHCA_CORTES || {};\n"
+            f'window.SIHCA_CORTES["{corte}"] = '
+            + json.dumps(fc, ensure_ascii=False, separators=(",", ":"))
+            + ";\n"
+        )
+        (cortes_out / f"{corte}.js").write_text(contenido, encoding="utf-8")
+
+        if not tiene_global[0]:
+            bounds_global = bounds[:]
+            tiene_global[0] = True
+        else:
+            bounds_global[0] = min(bounds_global[0], bounds[0])
+            bounds_global[1] = min(bounds_global[1], bounds[1])
+            bounds_global[2] = max(bounds_global[2], bounds[2])
+            bounds_global[3] = max(bounds_global[3], bounds[3])
+
+        meta["cortes"].append({"corte": corte, "anio": str(anio), "titulo": titulo, "capas": capas_json, "stats": stats})
+        print(f"corte {corte} ({anio}) «{titulo}»: {len(features)} rasgos, {len(capas_json)} capas")
+
+    meta["capas"] = [catalogo[k] for k in sorted(catalogo)]
+    # Leaflet usa [[lat_min, lon_min], [lat_max, lon_max]]
+    meta["bounds"] = [
+        [round(bounds_global[1], 5), round(bounds_global[0], 5)],
+        [round(bounds_global[3], 5), round(bounds_global[2], 5)],
+    ]
+    meta_path = out_dir / "meta.js"
+    meta_path.write_text(
+        "window.SIHCA_META = " + json.dumps(meta, ensure_ascii=False, separators=(",", ":")) + ";\n",
+        encoding="utf-8",
+    )
+    print(f"Total: {total_features} rasgos, {len(meta['cortes'])} cortes, bounds={meta['bounds']}")
+
+
+if __name__ == "__main__":
+    main()
