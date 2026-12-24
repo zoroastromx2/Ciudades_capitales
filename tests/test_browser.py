@@ -44,43 +44,57 @@ class SesionNavegador:
         self.puerto = s.getsockname()[1]
         s.close()
         url = (SITE / "index.html").resolve().as_uri()
-        self.proc = subprocess.Popen(
-            [
-                CHROME,
-                "--headless=new",
-                "--disable-gpu",
-                "--no-sandbox",
-                "--disable-dev-shm-usage",
-                "--disable-extensions",
-                "--disable-background-networking",
-                "--no-first-run",
-                "--no-default-browser-check",
-                "--hide-scrollbars",
-                "--remote-debugging-address=127.0.0.1",
-                f"--remote-debugging-port={self.puerto}",
-                "--remote-allow-origins=*",
-                f"--user-data-dir={self.perfil.name}",
-                "--window-size=1440,900",
-                url,
-            ],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
+        self.stderr_path = Path(self.perfil.name) / "chrome-stderr.log"
+        with open(self.stderr_path, "wb") as errfile:
+            self.proc = subprocess.Popen(
+                [
+                    CHROME,
+                    "--headless=new",
+                    "--disable-gpu",
+                    "--no-sandbox",
+                    "--disable-dev-shm-usage",
+                    "--disable-extensions",
+                    "--disable-background-networking",
+                    "--no-first-run",
+                    "--no-default-browser-check",
+                    "--hide-scrollbars",
+                    "--remote-debugging-address=127.0.0.1",
+                    f"--remote-debugging-port={self.puerto}",
+                    "--remote-allow-origins=*",
+                    f"--user-data-dir={self.perfil.name}",
+                    "--window-size=1440,900",
+                    url,
+                ],
+                stdout=subprocess.DEVNULL,
+                stderr=errfile,
+            )
         self.ws = None
         self.msg_id = 0
         self.events = []
-        for _ in range(150):
+        limite = time.monotonic() + 30.0
+        while time.monotonic() < limite:
+            restante = max(0.1, min(0.5, limite - time.monotonic()))
             try:
-                with urllib.request.urlopen(f"http://127.0.0.1:{self.puerto}/json", timeout=1) as r:
+                with urllib.request.urlopen(f"http://127.0.0.1:{self.puerto}/json", timeout=restante) as r:
                     paginas = [t for t in json.load(r) if t.get("type") == "page"]
                 if paginas:
                     self.ws = websocket.create_connection(paginas[0]["webSocketDebuggerUrl"], timeout=10)
                     break
             except Exception:
-                time.sleep(0.2)
+                time.sleep(min(0.2, max(0.0, limite - time.monotonic())))
         if self.ws is None:
+            detalle = ""
+            try:
+                detalle = self.stderr_path.read_text(encoding="utf-8", errors="replace")[-1500:].strip()
+            except Exception:
+                pass
             self.cerrar()
-            raise unittest.SkipTest("No se pudo iniciar Chrome headless con CDP")
+            mensaje = "No se pudo iniciar Chrome headless con CDP"
+            if detalle:
+                mensaje += f"\n--- stderr de Chrome ---\n{detalle}"
+            if os.environ.get("SIHCA_ALLOW_BROWSER_SKIP") == "1":
+                raise unittest.SkipTest(mensaje)
+            raise AssertionError(mensaje)
         self.send("Page.enable")
         self.send("Runtime.enable")
         self.send("Log.enable")
