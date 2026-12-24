@@ -42,6 +42,7 @@ export default function Mapa3D({
   const capaRef = useRef<CapaManzanas3D | null>(null);
   const listoRef = useRef(false);
   const erroresBaseRef = useRef(0);
+  const baseCargadaRef = useRef(false);
   const mostrarBaseRef = useRef(mostrarMapaBase);
   const anioRef = useRef(anio);
   const onFalloRef = useRef(onFalloMapaBase);
@@ -104,6 +105,13 @@ export default function Mapa3D({
     map.addControl(new maplibregl.AttributionControl({ compact: true }), "bottom-right");
 
     map.on("load", () => {
+      map.on("sourcedata", (e) => {
+        const ev = e as { sourceId?: string; tile?: unknown };
+        if (ev.sourceId !== "osm" || !ev.tile) return;
+        baseCargadaRef.current = true;
+        erroresBaseRef.current = 0;
+      });
+
       map.addSource("osm", {
         type: "raster",
         tiles: [meta.mapaBaseUrl ?? "https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
@@ -137,8 +145,10 @@ export default function Mapa3D({
     });
 
     map.on("error", (e) => {
-      const fuente = (e as { sourceId?: string }).sourceId;
-      if (fuente !== "osm" || !mostrarBaseRef.current) return;
+      const ev = e as { sourceId?: string; error?: { name?: string } };
+      if (ev.sourceId !== "osm" || !mostrarBaseRef.current) return;
+      // Si OSM ya cargó alguna vez, los errores aislados al hacer zoom/pan no cambian de fondo.
+      if (baseCargadaRef.current || ev.error?.name === "AbortError") return;
       erroresBaseRef.current += 1;
       if (erroresBaseRef.current >= 3) {
         erroresBaseRef.current = 0;
