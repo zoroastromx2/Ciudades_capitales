@@ -1,6 +1,6 @@
 # Spec Delta: Manzanas 3D con Next.js, React, TypeScript, MapLibre y Three.js — V2
 
-Status: implemented (ajustes V3 en `SPEC-exageracion-hillshade.md`: exageración 3D 0–0.5× con inicio 0.10×, exageración del relieve en 5 niveles y terreno 3D de montañas)
+Status: implemented (ajustes V3 en `SPEC-exageracion-hillshade.md`: exageración 3D 0–0.5× con inicio 0.10×, exageración del relieve en 5 niveles y terreno 3D de montañas; V4 en `SPEC-capas-drapeadas.md`: demás capas vectoriales, etiquetas y drapeado sobre el relieve)
 
 ## Objective
 
@@ -48,7 +48,7 @@ El sitio actual (`SPEC.md`, carpeta `site/`) es HTML + JS vanilla + Leaflet 2D; 
   - Color sólido gris (`#737373`) para todas las manzanas (tapa y paredes); la iluminación diferencia las caras para leer el volumen y distingue el relieve/mapa base.
   - Al cambiar de corte: liberar geometrías/materiales anteriores (`dispose()`), reconstruir la geometría 3D y conservar la posición de cámara; no debe crecer la memoria GPU al recorrer los 9 cortes repetidamente.
   - Si WebGL no está disponible: mostrar mensaje claro y mantener al menos la vista 2D de respaldo o un aviso comprensible (sin pantalla en blanco).
-- **Alcance V1 (solo manzanas 3D + panel):** el cliente carga los cortes pero solo renderiza los polígonos de `layer` `012` (manzanas) en 3D; no se dibujan otras capas ni etiquetas/rasgos/textos en esta entrega (quedan en los JSON para V2).
+- **Alcance de capas (actualizado en V4):** los polígonos de `layer` `012` se extruyen en 3D; las demás capas vectoriales (polígonos, líneas y puntos/etiquetas) se dibujan con panel conmutable y se drapean sobre el terreno cuando el relieve está activo.
 - **Interacción:** hover/click sobre una manzana 3D identifica la capa/año con `THREE.Raycaster` y muestra un tooltip; arrastrar con botón derecho/rueda+arrastre rota e inclina el mapa (controles nativos de MapLibre); botón de reencuadre inicial. El botón “3D”/“2D” controla la inclinación.
 
 ### 4. Interfaz y paridad funcional
@@ -178,7 +178,7 @@ const capa3d: maplibregl.CustomLayerInterface = {
 
 - Alturas reales de edificios / datos LIDAR / modelos de manzana con altura por uso de suelo.
 - Hillshade dinámico con `raster-dem`/terrain tiles, recálculo DEM en cliente o sombras dinámicas complejas; el relieve 3D usa malla Three.js + variantes WebP pregeneradas.
-- Otras capas vectoriales del corte (cuerpos de agua, río, calles, templos, etc.) y etiquetas históricas con colisión — V2; en V1 solo se renderizan manzanas 3D + panel.
+- Tooltips por rasgo individual y colisión de etiquetas dependiente de la inclinación 3D (implementado en V4: capas vectoriales + etiquetas con colisión en zoom/moveend).
 - Otras ciudades y selector de ciudad (se conserva `CIUDADES` con `AGUASCA`).
 - Edición de datos, autenticación, backend, SSR/ISR o API routes.
 - Satélite/ortofotos en línea y capa de actualidad (ya retiradas en V1).

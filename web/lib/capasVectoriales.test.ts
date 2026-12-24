@@ -1,0 +1,128 @@
+import { Color } from "three";
+import { describe, expect, it } from "vitest";
+import {
+  DESPLAZAMIENTO_LLENADO_M,
+  DESPLAZAMIENTO_LINEA_M,
+  construirCapasVectoriales,
+} from "./capasVectoriales";
+import type { CapaMeta, Feature } from "./tipos";
+
+const origen: [number, number] = [-102.3, 21.88];
+
+function capa(layer: string, color: string): CapaMeta {
+  return { layer, nombre: layer, color };
+}
+
+function poligono(layer: string, d = 0.001): Feature {
+  const [lon, lat] = origen;
+  return {
+    type: "Feature",
+    properties: { layer },
+    geometry: {
+      type: "Polygon",
+      coordinates: [
+        [
+          [lon, lat],
+          [lon + d, lat],
+          [lon + d, lat + d],
+          [lon, lat + d],
+          [lon, lat],
+        ],
+      ],
+    },
+  };
+}
+
+function linea(layer: string): Feature {
+  const [lon, lat] = origen;
+  return {
+    type: "Feature",
+    properties: { layer },
+    geometry: {
+      type: "LineString",
+      coordinates: [
+        [lon, lat],
+        [lon + 0.001, lat],
+        [lon + 0.002, lat + 0.001],
+      ],
+    },
+  };
+}
+
+const capas = new Map<string, CapaMeta>([
+  ["012", capa("012", "7")],
+  ["100", capa("100", "5")],
+  ["210", capa("210", "35")],
+]);
+
+describe("construirCapasVectoriales", () => {
+  it("drapea polígonos y líneas con la elevación y el desplazamiento", () => {
+    const datos = construirCapasVectoriales([poligono("100")], {
+      origen,
+      capasVisibles: new Set(["100"]),
+      capasPorLayer: capas,
+      elevacion: () => 10,
+    });
+    expect(datos.cantidadPoligonos).toBe(1);
+    expect(datos.cantidadLineas).toBe(0);
+    expect(datos.rellenos).not.toBeNull();
+    expect(datos.lineas).not.toBeNull();
+    const zRelleno = datos.rellenos!.positions[2];
+    expect(zRelleno).toBe(10 + DESPLAZAMIENTO_LLENADO_M);
+    const zLinea = datos.lineas!.positions[2];
+    expect(zLinea).toBe(10 + DESPLAZAMIENTO_LINEA_M);
+    // Un polígono cuadrado: 2 triángulos (relleno) y 4 bordes (líneas)
+    expect(datos.rellenos!.positions.length).toBe(6 * 3);
+    expect(datos.lineas!.positions.length).toBe(4 * 2 * 3);
+    const color = new Color("#63a4c9");
+    expect(datos.rellenos!.colors[0]).toBeCloseTo(color.r, 6);
+    expect(datos.rellenos!.colors[1]).toBeCloseTo(color.g, 6);
+    expect(datos.rellenos!.colors[2]).toBeCloseTo(color.b, 6);
+  });
+
+  it("omite los polígonos de manzana (012) pero conserva sus líneas", () => {
+    const datos = construirCapasVectoriales([poligono("012"), linea("012")], {
+      origen,
+      capasVisibles: new Set(["012"]),
+      capasPorLayer: capas,
+      elevacion: () => 0,
+    });
+    expect(datos.cantidadPoligonos).toBe(0);
+    expect(datos.rellenos).toBeNull();
+    expect(datos.cantidadLineas).toBe(1);
+    expect(datos.lineas).not.toBeNull();
+    expect(datos.lineas!.positions.length).toBe(2 * 2 * 3);
+    const gris = new Color("#4f4f4f");
+    expect(datos.lineas!.colors[0]).toBeCloseTo(gris.r, 6);
+  });
+
+  it("ignora capas no visibles y respeta la elevación variable por vértice", () => {
+    const datos = construirCapasVectoriales([poligono("100"), linea("210")], {
+      origen,
+      capasVisibles: new Set(["100"]),
+      capasPorLayer: capas,
+      elevacion: (lon) => (lon - origen[0]) * 1000,
+    });
+    expect(datos.cantidadPoligonos).toBe(1);
+    expect(datos.cantidadLineas).toBe(0);
+    const zs = new Set<number>();
+    for (let i = 2; i < datos.rellenos!.positions.length; i += 3) {
+      zs.add(datos.rellenos!.positions[i]);
+    }
+    expect(zs.size).toBeGreaterThan(1);
+    expect(Math.min(...zs)).toBeGreaterThanOrEqual(DESPLAZAMIENTO_LLENADO_M - 1e-3);
+  });
+
+  it("devuelve origen Mercator y escala aunque no haya geometrías", () => {
+    const datos = construirCapasVectoriales([], {
+      origen,
+      capasVisibles: new Set(["100"]),
+      capasPorLayer: capas,
+      elevacion: () => 0,
+    });
+    expect(datos.rellenos).toBeNull();
+    expect(datos.lineas).toBeNull();
+    expect(datos.origenMercator[0]).toBeCloseTo(0.2158, 3);
+    expect(datos.escalaMercator).toBeGreaterThan(0);
+  });
+});

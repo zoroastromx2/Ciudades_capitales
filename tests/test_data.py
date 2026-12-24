@@ -52,7 +52,8 @@ class TestDatosGenerados(unittest.TestCase):
             "package.json", "package-lock.json", "next.config.ts", "tsconfig.json",
             "app/page.tsx", "app/layout.tsx", "app/globals.css",
             "components/Mapa3D.tsx", "components/PanelCortes.tsx",
-            "lib/capa3d.ts", "lib/datos.ts", "lib/mercator.ts", "lib/prismas.ts", "lib/terreno.ts", "lib/tipos.ts",
+            "lib/capa3d.ts", "lib/capas.ts", "lib/capasVectoriales.ts", "lib/datos.ts",
+            "lib/etiquetas.ts", "lib/mercator.ts", "lib/prismas.ts", "lib/terreno.ts", "lib/tipos.ts",
             "public/maplibre-gl-worker.js",
         ]:
             self.assertTrue((WEB / rel).is_file(), f"falta web/{rel}")
@@ -114,10 +115,14 @@ class TestDatosGenerados(unittest.TestCase):
         for ident in (
             'id="chk-relieve"', 'id="chk-mapa-base"', 'id="btn-3d"',
             'id="slider-exageracion"', 'id="slider-relieve"', 'id="btn-play"',
+            'id="capas"', "data-layer={capa.layer}",
         ):
             self.assertIn(ident, panel)
         self.assertIn("construirTerreno", mapa)
-        self.assertIn("setTexturaTerreno", (WEB / "lib" / "capa3d.ts").read_text(encoding="utf-8"))
+        self.assertIn("construirCapasVectoriales", mapa)
+        self.assertIn("construirEtiquetas", mapa)
+        self.assertIn("etiquetas-mapa", mapa)
+        self.assertIn("setCapasVectoriales", (WEB / "lib" / "capa3d.ts").read_text(encoding="utf-8"))
         self.assertNotIn("chk-actualidad", panel)
         self.assertNotIn("chk-satelite", panel)
         self.assertTrue((WEB / "public" / "maplibre-gl-worker.js").is_file())

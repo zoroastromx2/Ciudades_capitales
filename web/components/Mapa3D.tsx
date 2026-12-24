@@ -1,18 +1,35 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import * as maplibregl from "maplibre-gl";
-import { CapaManzanas3D } from "@/lib/capa3d";
+import { CapaManzanas3D, type InfoCuadroEtiquetas } from "@/lib/capa3d";
+import { construirCapasVectoriales } from "@/lib/capasVectoriales";
 import { rutaPublica } from "@/lib/datos";
+import {
+  cajaEtiqueta,
+  colocarEtiquetas,
+  construirEtiquetas,
+  tamanoEtiqueta,
+  type CajaEtiqueta,
+  type EtiquetaDato,
+} from "@/lib/etiquetas";
 import { construirPrismasManzanas } from "@/lib/prismas";
 import { construirTerreno, muestrearElevacion } from "@/lib/terreno";
-import type { FeatureCollection, HillshadeMeta, Meta, TerrenoDem } from "@/lib/tipos";
+import type {
+  CapaMeta,
+  FeatureCollection,
+  HillshadeMeta,
+  Meta,
+  TerrenoDem,
+} from "@/lib/tipos";
 
 interface Props {
   meta: Meta;
   relieve: HillshadeMeta | null;
   terreno: TerrenoDem | null;
   datos: FeatureCollection | null;
+  capasCorte: CapaMeta[];
+  capasVisibles: ReadonlySet<string>;
   anio: string;
   mostrarMapaBase: boolean;
   vista3D: boolean;
@@ -23,11 +40,21 @@ interface Props {
   onSeleccion: (texto: string | null) => void;
 }
 
+interface EtiquetaDom {
+  dato: EtiquetaDato;
+  el: HTMLSpanElement;
+  x: number;
+  y: number;
+  colisionVisible: boolean;
+}
+
 export default function Mapa3D({
   meta,
   relieve,
   terreno,
   datos,
+  capasCorte,
+  capasVisibles,
   anio,
   mostrarMapaBase,
   vista3D,
@@ -38,6 +65,7 @@ export default function Mapa3D({
   onSeleccion,
 }: Props) {
   const contenedorRef = useRef<HTMLDivElement | null>(null);
+  const etiquetasContenedorRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const capaRef = useRef<CapaManzanas3D | null>(null);
   const listoRef = useRef(false);
@@ -48,6 +76,9 @@ export default function Mapa3D({
   const onFalloRef = useRef(onFalloMapaBase);
   const onSeleccionRef = useRef(onSeleccion);
   const ultimoHoverRef = useRef(0);
+  const etiquetasRef = useRef<EtiquetaDom[]>([]);
+  const colisionPendienteRef = useRef(false);
+  const zoomRefEtiquetasRef = useRef(0);
   const [listo, setListo] = useState(0);
 
   useEffect(() => {
@@ -62,6 +93,70 @@ export default function Mapa3D({
   useEffect(() => {
     onSeleccionRef.current = onSeleccion;
   }, [onSeleccion]);
+
+  const actualizarEtiquetas = useCallback((info: InfoCuadroEtiquetas) => {
+    const lista = etiquetasRef.current;
+    if (!lista.length) {
+      colisionPendienteRef.current = false;
+      return;
+    }
+    const { matrix, worldSize, ancho, alto, zoom, origenMercator, escalaMercator } = info;
+    for (const item of lista) {
+      const nx = origenMercator[0] + item.dato.localX * escalaMercator;
+      const ny = origenMercator[1] + item.dato.localY * escalaMercator;
+      const wx = nx * worldSize;
+      const wy = ny * worldSize;
+      const wz = item.dato.z;
+      const cx = matrix[0] * wx + matrix[4] * wy + matrix[8] * wz + matrix[12];
+      const cy = matrix[1] * wx + matrix[5] * wy + matrix[9] * wz + matrix[13];
+      const cw = matrix[3] * wx + matrix[7] * wy + matrix[11] * wz + matrix[15];
+      if (!(cw > 1e-9)) {
+        item.x = Number.NaN;
+        item.y = Number.NaN;
+        item.el.style.visibility = "hidden";
+        item.el.style.display = "none";
+        continue;
+      }
+      const x = (cx / cw * 0.5 + 0.5) * ancho;
+      const y = (0.5 - cy / cw * 0.5) * alto;
+      item.x = x;
+      item.y = y;
+      item.el.style.transform = `translate(${x.toFixed(2)}px, ${y.toFixed(2)}px) rotate(${item.dato.rotacion}deg) translateY(-100%)`;
+      item.el.style.visibility = "visible";
+      if (!colisionPendienteRef.current) {
+        item.el.style.display = item.colisionVisible ? "" : "none";
+      }
+    }
+    if (!colisionPendienteRef.current) return;
+    colisionPendienteRef.current = false;
+    const zoomRef = zoomRefEtiquetasRef.current;
+    for (const item of lista) {
+      const px = tamanoEtiqueta(item.dato.altura, zoom, zoomRef);
+      const medible = px >= 0.5 && Number.isFinite(item.x);
+      item.el.style.display = medible ? "" : "none";
+      if (medible) item.el.style.fontSize = `${px.toFixed(2)}px`;
+    }
+    const candidatas = lista.map((item) => ({
+      prioridad: item.dato.prioridad,
+      texto: item.dato.texto,
+      caja: null as CajaEtiqueta | null,
+    }));
+    for (let i = 0; i < lista.length; i++) {
+      const item = lista[i];
+      if (item.el.style.display === "none") continue;
+      const w = item.el.offsetWidth;
+      const h = item.el.offsetHeight;
+      if (w <= 0 || h <= 0) continue;
+      candidatas[i].caja = cajaEtiqueta(item.x, item.y, w, h, item.dato.rotacion);
+    }
+    const visibles = colocarEtiquetas(candidatas);
+    for (let i = 0; i < lista.length; i++) {
+      const item = lista[i];
+      const visible = !!candidatas[i].caja && visibles[i];
+      item.colisionVisible = visible;
+      item.el.style.display = visible ? "" : "none";
+    }
+  }, []);
 
   useEffect(() => {
     if (!contenedorRef.current) return;
@@ -104,6 +199,13 @@ export default function Mapa3D({
     map.addControl(new maplibregl.ScaleControl({ unit: "metric" }), "bottom-right");
     map.addControl(new maplibregl.AttributionControl({ compact: true }), "bottom-right");
 
+    const marcarColision = () => {
+      colisionPendienteRef.current = true;
+      map.triggerRepaint();
+    };
+    map.on("moveend", marcarColision);
+    map.on("resize", marcarColision);
+
     map.on("load", () => {
       map.on("sourcedata", (e) => {
         const ev = e as { sourceId?: string; tile?: unknown };
@@ -134,7 +236,9 @@ export default function Mapa3D({
 
       const capa = new CapaManzanas3D();
       capaRef.current = capa;
+      capa.alRenderizar = actualizarEtiquetas;
       map.addLayer(capa);
+      zoomRefEtiquetasRef.current = map.getZoom();
       listoRef.current = true;
       contenedor.dataset.pitch = "0.0";
       setListo((v) => v + 1);
@@ -190,11 +294,12 @@ export default function Mapa3D({
     return () => {
       listoRef.current = false;
       capaRef.current = null;
+      etiquetasRef.current = [];
       map.remove();
       mapRef.current = null;
     };
     // El mapa se crea una sola vez; los props se leen mediante refs/efectos.
-  }, [meta]);
+  }, [meta, actualizarEtiquetas]);
 
   useEffect(() => {
     if (!listoRef.current) return;
@@ -261,10 +366,12 @@ export default function Mapa3D({
     contenedor.dataset.terreno = !!terreno && !!url ? "visible" : "oculto";
   }, [relieve, terreno, factorRelieve, mostrarMapaBase, listo]);
 
+  const mostrarManzanas = capasVisibles.has("012");
+
   useEffect(() => {
     const capa = capaRef.current;
     if (!listoRef.current || !capa) return;
-    if (!datos) {
+    if (!datos || !mostrarManzanas) {
       capa.setDatos(null);
       return;
     }
@@ -281,7 +388,57 @@ export default function Mapa3D({
     const prismas = construirPrismasManzanas(datos.features, { origen, exageracion, elevacionBase });
     capa.setDatos(prismas);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [datos, exageracion, factorRelieve, mostrarMapaBase, relieve, terreno, listo]);
+  }, [datos, exageracion, factorRelieve, mostrarMapaBase, relieve, terreno, listo, mostrarManzanas]);
 
-  return <div id="mapa" ref={contenedorRef} role="application" aria-label="Mapa 3D del crecimiento urbano de Aguascalientes" />;
+  useEffect(() => {
+    const capa = capaRef.current;
+    const contenedor = etiquetasContenedorRef.current;
+    if (!listoRef.current || !capa || !contenedor) return;
+    const origen: [number, number] = [
+      (meta.bounds[0][1] + meta.bounds[1][1]) / 2,
+      (meta.bounds[0][0] + meta.bounds[1][0]) / 2,
+    ];
+    const relieveActivo = !!relieve && !!terreno && !mostrarMapaBase && factorRelieve > 0;
+    const elevacion =
+      relieveActivo && terreno
+        ? (lon: number, lat: number) =>
+            (muestrearElevacion(terreno, lon, lat) - terreno.elevacionBase) * factorRelieve
+        : () => 0;
+    const capasPorLayer = new Map(capasCorte.map((c) => [c.layer, c]));
+    const vectorial = construirCapasVectoriales(datos?.features ?? [], {
+      origen,
+      capasVisibles,
+      capasPorLayer,
+      elevacion,
+    });
+    capa.setCapasVectoriales(vectorial);
+    const mapaDiv = contenedorRef.current;
+    if (mapaDiv) {
+      mapaDiv.dataset.rellenos = vectorial.rellenos ? "1" : "0";
+      mapaDiv.dataset.lineas = vectorial.lineas ? "1" : "0";
+    }
+    contenedor.replaceChildren();
+    const etiquetasDatos = datos
+      ? construirEtiquetas(datos.features, { origen, capasVisibles, capasPorLayer, elevacion })
+      : [];
+    const lista: EtiquetaDom[] = etiquetasDatos.map((dato) => {
+      const el = document.createElement("span");
+      el.className = "etiqueta-mapa";
+      el.textContent = dato.texto;
+      el.style.color = dato.color;
+      contenedor.appendChild(el);
+      return { dato, el, x: Number.NaN, y: Number.NaN, colisionVisible: false };
+    });
+    etiquetasRef.current = lista;
+    colisionPendienteRef.current = true;
+    mapRef.current?.triggerRepaint();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [datos, capasVisibles, capasCorte, relieve, terreno, factorRelieve, mostrarMapaBase, listo]);
+
+  return (
+    <>
+      <div id="mapa" ref={contenedorRef} role="application" aria-label="Mapa 3D del crecimiento urbano de Aguascalientes" />
+      <div id="etiquetas-mapa" ref={etiquetasContenedorRef} aria-hidden="true" />
+    </>
+  );
 }

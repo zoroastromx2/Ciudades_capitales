@@ -1,4 +1,5 @@
 import { Color, ShapeUtils, Vector2 } from "three";
+import { COLOR_MANZANA } from "./capas";
 import {
   aMetrosLocales,
   alturaVisualManzana,
@@ -56,7 +57,7 @@ export function construirPrismasManzanas(
   const origen = opciones.origen;
   const exageracion = limitarExageracion(opciones.exageracion);
   const altura = alturaVisualManzana(exageracion);
-  const colorManzana = new Color(opciones.color ?? "#737373");
+  const colorManzana = new Color(opciones.color ?? COLOR_MANZANA);
 
   const positions: number[] = [];
   const normals: number[] = [];

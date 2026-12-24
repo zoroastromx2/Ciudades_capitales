@@ -22,6 +22,7 @@ export default function Home() {
   const [exageracion, setExageracion] = useState(EXAGERACION_DEFECTO);
   const [factorRelieve, setFactorRelieve] = useState(FACTOR_RELIEVE_DEFECTO);
   const [mostrarMapaBase, setMostrarMapaBase] = useState(false);
+  const [capasVisibles, setCapasVisibles] = useState<Set<string>>(() => new Set());
   const [resetKey, setResetKey] = useState(0);
   const [seleccion, setSeleccion] = useState<string | null>(null);
 
@@ -41,6 +42,9 @@ export default function Home() {
         setMeta(m);
         setRelieve(h);
         setTerreno(t);
+        setCapasVisibles(
+          new Set(m.cortes[0].capas.filter((c) => c.activo).map((c) => c.layer)),
+        );
         setDatos(fc);
         setIdx(0);
         setCargando(false);
@@ -137,6 +141,15 @@ export default function Home() {
         factorRelieve={factorRelieve}
         hayRelieve={!!relieve && !!terreno}
         mostrarMapaBase={mostrarMapaBase}
+        capasVisibles={capasVisibles}
+        onAlternarCapa={(layer) => {
+          setCapasVisibles((prev) => {
+            const siguiente = new Set(prev);
+            if (siguiente.has(layer)) siguiente.delete(layer);
+            else siguiente.add(layer);
+            return siguiente;
+          });
+        }}
         onCambiarCorte={(nuevo) => {
           if (!meta) return;
           void irACorte(nuevo, meta);
@@ -169,6 +182,8 @@ export default function Home() {
           relieve={relieve}
           terreno={terreno}
           datos={datos}
+          capasCorte={corteMeta.capas}
+          capasVisibles={capasVisibles}
           anio={corteMeta.anio}
           mostrarMapaBase={mostrarMapaBase}
           vista3D={vista3D}

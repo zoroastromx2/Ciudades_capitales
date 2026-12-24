@@ -244,6 +244,31 @@ class TestNavegador(unittest.TestCase):
         self.assertEqual(s.eval("document.getElementById('resumen-manzanas').textContent"), "4,933")
         self.assertFalse(s.eval("document.getElementById('estado').classList.contains('visible')"))
 
+        # Panel de capas: solo Manzana activa por defecto; activar capas dibuja vectores y etiquetas
+        self.assertEqual(s.eval("document.querySelectorAll('#capas input[type=checkbox]').length"), 55)
+        self.assertTrue(s.eval("document.getElementById('capa-012').checked"))
+        self.assertFalse(s.eval("document.getElementById('capa-100').checked"))
+        s.eval("document.getElementById('capa-100').click()")
+        s.esperar(
+            "document.getElementById('capa-100').checked "
+            "&& document.getElementById('mapa').dataset.rellenos === '1' "
+            "&& document.getElementById('mapa').dataset.lineas === '1'"
+        )
+        s.eval("document.getElementById('capa-100').click()")
+        s.esperar(
+            "!document.getElementById('capa-100').checked "
+            "&& document.getElementById('mapa').dataset.rellenos === '0'"
+        )
+        s.eval("document.getElementById('capa-503').click()")
+        s.esperar("document.querySelectorAll('#etiquetas-mapa .etiqueta-mapa').length === 2")
+        s.esperar(
+            "[...document.querySelectorAll('#etiquetas-mapa .etiqueta-mapa')]"
+            ".some(e => e.style.display !== 'none' && e.style.visibility !== 'hidden' "
+            "&& e.textContent.includes('BARRIO DEL ENCINO'))"
+        )
+        s.eval("document.getElementById('capa-503').click()")
+        s.esperar("document.querySelectorAll('#etiquetas-mapa .etiqueta-mapa').length === 0")
+
         # Botón 3D inclina y regresa a cenital
         s.eval("document.getElementById('btn-3d').click()")
         s.esperar("parseFloat(document.getElementById('mapa').dataset.pitch) > 45", timeout=6)

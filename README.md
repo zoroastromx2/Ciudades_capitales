@@ -1,8 +1,8 @@
 # SIHCA — Manzanas 3D de Aguascalientes
 
-Sitio web estático (Next.js + React + TypeScript + MapLibre GL JS + Three.js) que muestra los 9 cortes históricos de Aguascalientes (1575–1993) con las manzanas (`layer 012`) extruidas en 3D a altura uniforme (exageración 0–0.5×, inicio 0.10×), terreno 3D de montañas derivado del DEM Copernicus con exageración del relieve ajustable en 5 niveles (0×–2×) y mapa base OSM opcional. Se publica en GitHub Pages: https://zoroastromx2.github.io/Ciudades_capitales/
+Sitio web estático (Next.js + React + TypeScript + MapLibre GL JS + Three.js) que muestra los 9 cortes históricos de Aguascalientes (1575–1993) con las manzanas (`layer 012`) extruidas en 3D a altura uniforme (exageración 0–0.5×, inicio 0.10×), las demás capas históricas con panel conmutable y etiquetas, terreno 3D de montañas derivado del DEM Copernicus con exageración del relieve ajustable en 5 niveles (0×–2×) y mapa base OSM opcional. Cuando el relieve está activo, las capas vectoriales y etiquetas siguen el contorno de altura del terreno. Se publica en GitHub Pages: https://zoroastromx2.github.io/Ciudades_capitales/
 
-Las especificaciones están en [`SPEC-manzanas-3d.md`](SPEC-manzanas-3d.md) y el delta V3 en [`SPEC-exageracion-hillshade.md`](SPEC-exageracion-hillshade.md); el comportamiento histórico de la V1 en Leaflet se conserva como referencia en [`SPEC.md`](SPEC.md).
+Las especificaciones están en [`SPEC-manzanas-3d.md`](SPEC-manzanas-3d.md), el delta V3 en [`SPEC-exageracion-hillshade.md`](SPEC-exageracion-hillshade.md) y el delta V4 en [`SPEC-capas-drapeadas.md`](SPEC-capas-drapeadas.md); el comportamiento histórico de la V1 en Leaflet se conserva como referencia en [`SPEC.md`](SPEC.md).
 
 ## Requisitos
 
@@ -64,13 +64,14 @@ Cada push a `main` ejecuta `.github/workflows/pages.yml`: instala `web`, corre b
 scripts/build_data.py        parquet -> web/public/data/meta.json y cortes/NN.json
 scripts/build_context.py     Copernicus DEM GLO-30 -> web/public/data/hillshade*.webp/.json y terreno.json
 web/                         app Next.js (App Router, export estático)
-  app/, components/, lib/    UI, mapa MapLibre + capa Three.js (terreno + manzanas), lógica pura
+  app/, components/, lib/    UI, mapa MapLibre + capa Three.js (terreno, manzanas, capas vectoriales), etiquetas, lógica pura
   public/data/               datos generados incluidos en el repo
   scripts/copiar-worker.mjs  copia el worker de MapLibre a public/ (postinstall)
 tests/test_data.py           integridad y fidelidad de datos generados
 tests/test_browser.py        prueba de humo en Chrome headless (CDP)
 SPEC-manzanas-3d.md          especificación V2 (manzanas 3D)
 SPEC-exageracion-hillshade.md delta V3 (exageración 3D, relieve y terreno)
+SPEC-capas-drapeadas.md      delta V4 (capas vectoriales, etiquetas y drapeado)
 SPEC.md                      especificación histórica V1
 requirements.txt             dependencias Python fijadas
 ```

@@ -1,7 +1,18 @@
 import type { CustomLayerInterface, CustomRenderMethodInput, Map as MapLibreMap } from "maplibre-gl";
 import * as THREE from "three";
+import type { DatosCapasVectoriales } from "./capasVectoriales";
 import type { DatosPrisma } from "./prismas";
 import type { DatosTerreno } from "./terreno";
+
+export interface InfoCuadroEtiquetas {
+  matrix: ArrayLike<number>;
+  worldSize: number;
+  ancho: number;
+  alto: number;
+  zoom: number;
+  origenMercator: [number, number];
+  escalaMercator: number;
+}
 
 export class CapaManzanas3D implements CustomLayerInterface {
   readonly id = "manzanas-3d";
@@ -18,6 +29,13 @@ export class CapaManzanas3D implements CustomLayerInterface {
   private terrenoMesh?: THREE.Mesh;
   private materialTerreno?: THREE.MeshBasicMaterial;
   private geometriaTerreno?: THREE.BufferGeometry;
+  private rellenosMesh?: THREE.Mesh;
+  private materialRellenos?: THREE.MeshBasicMaterial;
+  private geometriaRellenos?: THREE.BufferGeometry;
+  private lineasMesh?: THREE.LineSegments;
+  private materialLineas?: THREE.LineBasicMaterial;
+  private geometriaLineas?: THREE.BufferGeometry;
+  alRenderizar?: (info: InfoCuadroEtiquetas) => void;
   private texturaTerreno?: THREE.Texture;
   private texturaUrl?: string | null;
   private texturaToken = 0;
@@ -63,6 +81,32 @@ export class CapaManzanas3D implements CustomLayerInterface {
     // deja el programa en FLAT_SHADED (normales por derivadas) y produce ruido al extruir.
     this.mesh.visible = false;
     this.scene.add(this.mesh);
+
+    this.materialRellenos = new THREE.MeshBasicMaterial({
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.55,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      toneMapped: false,
+    });
+    this.rellenosMesh = new THREE.Mesh(new THREE.BufferGeometry(), this.materialRellenos);
+    this.rellenosMesh.frustumCulled = false;
+    this.rellenosMesh.visible = false;
+    this.rellenosMesh.renderOrder = 1;
+    this.scene.add(this.rellenosMesh);
+
+    this.materialLineas = new THREE.LineBasicMaterial({
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.9,
+      depthWrite: false,
+    });
+    this.lineasMesh = new THREE.LineSegments(new THREE.BufferGeometry(), this.materialLineas);
+    this.lineasMesh.frustumCulled = false;
+    this.lineasMesh.visible = false;
+    this.lineasMesh.renderOrder = 2;
+    this.scene.add(this.lineasMesh);
   }
 
   render(_gl: WebGL2RenderingContext, options: CustomRenderMethodInput): void {
@@ -83,27 +127,53 @@ export class CapaManzanas3D implements CustomLayerInterface {
         this.terrenoMesh.scale.set(escalaXY, escalaXY, this.factorTerreno);
         this.terrenoMesh.updateMatrixWorld(true);
       }
+      for (const malla of [this.rellenosMesh, this.lineasMesh]) {
+        if (!malla) continue;
+        malla.position.set(px, py, 0);
+        malla.scale.set(escalaXY, escalaXY, 1);
+        malla.updateMatrixWorld(true);
+      }
     }
     this.camera.projectionMatrix.fromArray(Array.from(options.modelViewProjectionMatrix));
     this.camera.projectionMatrixInverse.copy(this.camera.projectionMatrix).invert();
     this.renderer.resetState();
     this.renderer.render(this.scene, this.camera);
     this.renderer.resetState();
+    if (this.alRenderizar && this.origenMercator && this.map) {
+      const worldSize = 512 * Math.pow(2, this.map.getZoom());
+      this.alRenderizar({
+        matrix: options.modelViewProjectionMatrix as unknown as ArrayLike<number>,
+        worldSize,
+        ancho: this.map.getContainer().clientWidth,
+        alto: this.map.getContainer().clientHeight,
+        zoom: this.map.getZoom(),
+        origenMercator: this.origenMercator,
+        escalaMercator: this.escalaMercator,
+      });
+    }
   }
 
   onRemove(): void {
     this.texturaToken++;
     this.limpiarGeometria();
     this.limpiarTerreno();
+    this.limpiarVectorial();
     this.aplicarTexturaTerreno(null);
     this.material?.dispose();
     this.materialTerreno?.dispose();
+    this.materialRellenos?.dispose();
+    this.materialLineas?.dispose();
     this.renderer?.dispose();
     this.mesh = undefined;
     this.terrenoMesh = undefined;
+    this.rellenosMesh = undefined;
+    this.lineasMesh = undefined;
     this.renderer = undefined;
     this.material = undefined;
     this.materialTerreno = undefined;
+    this.materialRellenos = undefined;
+    this.materialLineas = undefined;
+    this.alRenderizar = undefined;
     this.origenMercator = undefined;
   }
 
@@ -150,6 +220,32 @@ export class CapaManzanas3D implements CustomLayerInterface {
     geometria.computeBoundingSphere();
     this.geometriaTerreno = geometria;
     this.terrenoMesh.geometry = geometria;
+    this.map?.triggerRepaint();
+  }
+
+  setCapasVectoriales(datos: DatosCapasVectoriales | null): void {
+    this.limpiarVectorial();
+    if (!this.rellenosMesh || !this.lineasMesh || !datos) return;
+    this.origenMercator = datos.origenMercator;
+    this.escalaMercator = datos.escalaMercator;
+    if (datos.rellenos) {
+      const geometria = new THREE.BufferGeometry();
+      geometria.setAttribute("position", new THREE.BufferAttribute(datos.rellenos.positions, 3));
+      geometria.setAttribute("color", new THREE.BufferAttribute(datos.rellenos.colors, 3));
+      geometria.computeBoundingSphere();
+      this.geometriaRellenos = geometria;
+      this.rellenosMesh.geometry = geometria;
+      this.rellenosMesh.visible = true;
+    }
+    if (datos.lineas) {
+      const geometria = new THREE.BufferGeometry();
+      geometria.setAttribute("position", new THREE.BufferAttribute(datos.lineas.positions, 3));
+      geometria.setAttribute("color", new THREE.BufferAttribute(datos.lineas.colors, 3));
+      geometria.computeBoundingSphere();
+      this.geometriaLineas = geometria;
+      this.lineasMesh.geometry = geometria;
+      this.lineasMesh.visible = true;
+    }
     this.map?.triggerRepaint();
   }
 
@@ -212,6 +308,25 @@ export class CapaManzanas3D implements CustomLayerInterface {
       this.geometriaTerreno = undefined;
     }
     this.terrenoMesh.geometry = new THREE.BufferGeometry();
+  }
+
+  private limpiarVectorial(): void {
+    if (this.rellenosMesh) {
+      if (this.geometriaRellenos) {
+        this.geometriaRellenos.dispose();
+        this.geometriaRellenos = undefined;
+      }
+      this.rellenosMesh.geometry = new THREE.BufferGeometry();
+      this.rellenosMesh.visible = false;
+    }
+    if (this.lineasMesh) {
+      if (this.geometriaLineas) {
+        this.geometriaLineas.dispose();
+        this.geometriaLineas = undefined;
+      }
+      this.lineasMesh.geometry = new THREE.BufferGeometry();
+      this.lineasMesh.visible = false;
+    }
   }
 
   tieneMalla(): boolean {
