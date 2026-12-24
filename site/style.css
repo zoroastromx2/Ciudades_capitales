@@ -201,10 +201,6 @@ input:focus-visible {
   background: linear-gradient(135deg, #f7f5f0 0%, #d9dde1 60%, #c7d5df 100%);
 }
 
-.muestra-actualidad {
-  background: #7d95a4;
-}
-
 .capa-mapa-base {
   filter: grayscale(0.55) brightness(1.06) contrast(0.9);
 }

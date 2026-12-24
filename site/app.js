@@ -62,8 +62,6 @@
 
   mapa.createPane('paneFondo').style.zIndex = 200;
   mapa.createPane('paneMapaBase').style.zIndex = 250;
-  mapa.createPane('paneActualidad').style.zIndex = 405;
-  var rendererActualidad = L.canvas({ pane: 'paneActualidad', padding: 0.5 });
 
   var capaRelieve = null;
   if (window.SIHCA_HILLSHADE) {
@@ -80,27 +78,6 @@
     className: 'capa-mapa-base',
     attribution: 'Mapa base © OpenStreetMap contributors'
   });
-
-  var capaActualidad = null;
-  var datosActualidad = window.SIHCA_ACTUALIDAD;
-  if (datosActualidad && datosActualidad.features && datosActualidad.features.length) {
-    capaActualidad = L.geoJSON(datosActualidad, {
-      renderer: rendererActualidad,
-      pane: 'paneActualidad',
-      style: function () {
-        return { color: '#4f6370', weight: 0.8, opacity: 0.5, fillColor: '#718b9a', fillOpacity: 0.22 };
-      },
-      interactive: true
-    });
-    capaActualidad.bindTooltip('Actualidad · suelo urbano (OpenStreetMap)', {
-      sticky: true,
-      direction: 'top',
-      className: 'tooltip-sihca',
-      opacity: 0.96
-    });
-    capaActualidad.addTo(mapa);
-    mapa.attributionControl.addAttribution('Actualidad: © OpenStreetMap');
-  }
 
   var chkRelieve = $('chk-relieve');
   var chkMapaBase = $('chk-mapa-base');
@@ -128,26 +105,6 @@
       mostrarFondo(chkRelieve.checked, chkMapaBase.checked);
     });
     mostrarFondo(chkRelieve.checked && !!capaRelieve, chkMapaBase.checked);
-  }
-
-  var chkActualidad = $('chk-actualidad');
-  if (!capaActualidad && chkActualidad) {
-    chkActualidad.disabled = true;
-    chkActualidad.checked = false;
-  }
-  if (chkActualidad) {
-    chkActualidad.addEventListener('change', function () {
-      if (!capaActualidad) return;
-      if (chkActualidad.checked) capaActualidad.addTo(mapa);
-      else mapa.removeLayer(capaActualidad);
-    });
-  }
-  if (capaActualidad && datosActualidad.fecha) {
-    var fechaActualidad = $('actualidad-fecha');
-    if (fechaActualidad) {
-      fechaActualidad.textContent = 'OSM ' + String(datosActualidad.fecha).slice(0, 4);
-      fechaActualidad.title = 'OpenStreetMap (ODbL), ' + datosActualidad.fecha;
-    }
   }
 
   function pxEtiqueta(altura, zoom) {

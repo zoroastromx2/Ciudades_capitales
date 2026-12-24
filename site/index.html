@@ -38,22 +38,16 @@
       <section class="contexto" aria-label="Capas de contexto">
         <h2>Contexto</h2>
         <label class="capa">
-          <input id="chk-relieve" type="checkbox">
+          <input id="chk-relieve" type="checkbox" checked>
           <span class="muestra muestra-relieve"></span>
           <span class="capa-nombre">Relieve</span>
           <span class="capa-n">Hillshade</span>
         </label>
         <label class="capa">
-          <input id="chk-mapa-base" type="checkbox" checked>
+          <input id="chk-mapa-base" type="checkbox">
           <span class="muestra muestra-mapa-base"></span>
           <span class="capa-nombre">Mapa base</span>
           <span class="capa-n">OSM</span>
-        </label>
-        <label class="capa">
-          <input id="chk-actualidad" type="checkbox" checked>
-          <span class="muestra muestra-actualidad"></span>
-          <span class="capa-nombre">Actualidad</span>
-          <span class="capa-n" id="actualidad-fecha">OSM</span>
         </label>
       </section>
 
@@ -66,7 +60,7 @@
       </section>
 
       <footer class="pie">
-        Histórico: SIHCA · Relieve: Copernicus GLO-30 · Mapa base y actualidad: © OpenStreetMap (ODbL)
+        Histórico: SIHCA · Relieve: Copernicus GLO-30 · Mapa base: © OpenStreetMap contributors
       </footer>
     </aside>
 
@@ -79,7 +73,6 @@
   <script src="vendor/leaflet/leaflet.js"></script>
   <script src="data/meta.js"></script>
   <script src="data/hillshade.js"></script>
-  <script src="data/actualidad.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Genera el fondo de relieve (Copernicus DEM GLO-30) y la capa de actualidad (OpenStreetMap)."""
+"""Genera el fondo de relieve (Copernicus DEM GLO-30) para el sitio."""
 from __future__ import annotations
 
 import argparse
@@ -7,8 +7,6 @@ import json
 import math
 import shutil
 import tempfile
-import time
-import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -25,11 +23,6 @@ DEM_URL = (
     "Copernicus_DSM_COG_10_N21_00_W103_00_DEM.tif"
 )
 DEM_FILE = "copernicus_N21_W103.tif"
-OVERPASS_ENDPOINTS = [
-    "https://overpass.kumi.systems/api/interpreter",
-    "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
-    "https://overpass-api.de/api/interpreter",
-]
 
 
 def leer_meta(out_dir: Path) -> dict:
@@ -110,75 +103,13 @@ def construir_hillshade(out_dir: Path, bounds_meta: list, cache_dir: Path, pad: 
     print(f"hillshade: {img.width}x{img.height}, {(out_dir / 'hillshade.webp').stat().st_size / 1024:.0f} KB, bounds={payload['bounds']}")
 
 
-def construir_actualidad(out_dir: Path, bounds_meta: list, pad: float = 0.04) -> None:
-    lat_min, lon_min = bounds_meta[0]
-    lat_max, lon_max = bounds_meta[1]
-    sur, oeste = lat_min - pad, lon_min - pad
-    norte, este = lat_max + pad, lon_max + pad
-    consulta = f"""[out:json][timeout:90];
-way["landuse"~"residential|commercial|industrial|retail|construction|military|quarry"]({sur:.4f},{oeste:.4f},{norte:.4f},{este:.4f});
-out geom;"""
-
-    data = None
-    ultimo_error = None
-    for endpoint in OVERPASS_ENDPOINTS:
-        for intento in range(2):
-            try:
-                req = urllib.request.Request(
-                    endpoint,
-                    data=urllib.parse.urlencode({"data": consulta}).encode(),
-                    headers={"User-Agent": "SIHCA-map/1.0"},
-                )
-                with urllib.request.urlopen(req, timeout=120) as r:
-                    data = json.loads(r.read().decode("utf-8"))
-                break
-            except Exception as err:  # noqa: BLE001
-                ultimo_error = err
-                time.sleep(2)
-        if data is not None:
-            break
-    if data is None:
-        raise SystemExit(f"No se pudo consultar Overpass: {ultimo_error}")
-
-    features = []
-    for el in data.get("elements", []):
-        if el.get("type") != "way":
-            continue
-        geom = el.get("geometry") or []
-        if len(geom) < 4:
-            continue
-        if geom[0]["lat"] != geom[-1]["lat"] or geom[0]["lon"] != geom[-1]["lon"]:
-            continue
-        coords = [[round(p["lon"], 6), round(p["lat"], 6)] for p in geom]
-        if len(coords) < 4:
-            continue
-        features.append({
-            "type": "Feature",
-            "properties": {"landuse": (el.get("tags") or {}).get("landuse", "")},
-            "geometry": {"type": "Polygon", "coordinates": [coords]},
-        })
-
-    payload = {
-        "type": "FeatureCollection",
-        "fuente": "OpenStreetMap (ODbL)",
-        "fecha": data.get("osm3s", {}).get("timestamp_osm_base", ""),
-        "features": features,
-    }
-    (out_dir / "actualidad.js").write_text(
-        "window.SIHCA_ACTUALIDAD = " + json.dumps(payload, ensure_ascii=False, separators=(",", ":")) + ";\n",
-        encoding="utf-8",
-    )
-    print(f"actualidad: {len(features)} polígonos OSM, {payload['fecha']}, {(out_dir / 'actualidad.js').stat().st_size / 1024:.0f} KB")
-
-
 def main() -> None:
-    ap = argparse.ArgumentParser(description="Genera hillshade y capa de actualidad para el sitio SIHCA")
+    ap = argparse.ArgumentParser(description="Genera el hillshade de fondo para el sitio SIHCA")
     ap.add_argument("--out", type=Path, default=Path("site/data"))
     ap.add_argument("--cache", type=Path, default=Path(tempfile.gettempdir()) / "sihca_contexto")
     args = ap.parse_args()
     meta = leer_meta(args.out)
     construir_hillshade(args.out, meta["bounds"], args.cache)
-    construir_actualidad(args.out, meta["bounds"])
 
 
 if __name__ == "__main__":

@@ -56,7 +56,7 @@ class TestDatosGenerados(unittest.TestCase):
             "index.html", "app.js", "style.css",
             "vendor/leaflet/leaflet.js", "vendor/leaflet/leaflet.css",
             "data/meta.js", "data/cortes/01.js", "data/cortes/09.js",
-            "data/hillshade.js", "data/hillshade.webp", "data/actualidad.js",
+            "data/hillshade.js", "data/hillshade.webp",
         ]:
             self.assertTrue((SITE / rel).is_file(), f"falta {rel}")
         self.assertEqual(sorted(p.stem for p in (DATA / "cortes").glob("*.js")), [f"{i:02d}" for i in range(1, 10)])
@@ -99,21 +99,23 @@ class TestDatosGenerados(unittest.TestCase):
             self.assertFalse(ref.startswith("/") or ref.startswith("//"), ref)
             self.assertTrue((SITE / ref).is_file(), f"referencia rota en index.html: {ref}")
         self.assertIn('src="data/hillshade.js"', html)
-        self.assertIn('src="data/actualidad.js"', html)
+        self.assertNotIn('src="data/actualidad.js"', html)
         self.assertIn('id="chk-relieve"', html)
         self.assertIn('id="chk-mapa-base"', html)
-        self.assertIn('id="chk-actualidad"', html)
+        self.assertNotIn('id="chk-actualidad"', html)
         self.assertNotIn('id="chk-satelite"', html)
         tag = re.search(r'<input id="chk-mapa-base"[^>]*>', html)
         self.assertIsNotNone(tag)
-        self.assertIn("checked", tag.group(0))
+        self.assertNotIn("checked", tag.group(0))
         tag_rel = re.search(r'<input id="chk-relieve"[^>]*>', html)
         self.assertIsNotNone(tag_rel)
-        self.assertNotIn("checked", tag_rel.group(0))
+        self.assertIn("checked", tag_rel.group(0))
         app = (SITE / "app.js").read_text(encoding="utf-8")
         self.assertNotIn("arcgisonline", app)
+        self.assertNotIn("ACTUALIDAD", app)
         self.assertIn("tile.openstreetmap.org", app)
         self.assertIn("© OpenStreetMap", app)
+        self.assertFalse((DATA / "actualidad.js").exists())
 
     def test_peso_sitio(self):
         total = sum(p.stat().st_size for p in SITE.rglob("*") if p.is_file())
@@ -142,7 +144,7 @@ class TestDatosGenerados(unittest.TestCase):
         self.assertEqual(s09["area_ha"], 3698.9)
         self.assertGreater(s09["n_pol"], s01["n_pol"])
 
-    def test_fondo_relieve_y_actualidad(self):
+    def test_fondo_relieve(self):
         htxt = (DATA / "hillshade.js").read_text(encoding="utf-8")
         hpref = "window.SIHCA_HILLSHADE = "
         self.assertTrue(htxt.startswith(hpref))
@@ -152,18 +154,6 @@ class TestDatosGenerados(unittest.TestCase):
         self.assertTrue(21.6 < lat_min < lat_max < 22.2)
         self.assertTrue(-102.6 < lon_min < lon_max < -102.0)
         self.assertGreater((SITE / hill["url"]).stat().st_size, 50_000)
-
-        atxt = (DATA / "actualidad.js").read_text(encoding="utf-8")
-        apref = "window.SIHCA_ACTUALIDAD = "
-        self.assertTrue(atxt.startswith(apref))
-        act = json.loads(atxt[len(apref):].strip().rstrip(";"))
-        self.assertEqual(act["type"], "FeatureCollection")
-        self.assertIn("OpenStreetMap", act["fuente"])
-        self.assertGreater(len(act["features"]), 50)
-        self.assertTrue(act["fecha"])
-        for f in act["features"][:10]:
-            self.assertEqual(f["geometry"]["type"], "Polygon")
-            self.assertGreaterEqual(len(f["geometry"]["coordinates"][0]), 4)
 
     def test_simbolo_y_titulos_fuera_del_mapa(self):
         for corte_meta in self.meta["cortes"]:
