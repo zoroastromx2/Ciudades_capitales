@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import tempfile
 from pathlib import Path
 
 import duckdb
@@ -123,7 +124,8 @@ def sumar_stat(stats: dict, layer: str, familia: str, area_ha: float = 0.0) -> N
 
 
 def consultar_corte(con: duckdb.DuckDBPyConnection, carpeta: Path, crs: str) -> tuple[list[dict], dict, list[float], str]:
-    paralela = str(carpeta).replace("\\", "/")
+    def parquet(tabla: str) -> str:
+        return (carpeta / f"{tabla}.parquet").as_posix()
 
     features: list[dict] = []
     stats: dict[str, dict] = {}
@@ -145,18 +147,19 @@ def consultar_corte(con: duckdb.DuckDBPyConnection, carpeta: Path, crs: str) -> 
     # Polígonos (incluye areas para la estadistica)
     filas = con.execute(
         f"""SELECT layer, tabla, num_id, {geom_expr}, ST_Area(geometry) / 10000.0
-            FROM read_parquet('{paralela}/poligonos.parquet')""",
+            FROM read_parquet(?)""",
+        [parquet("poligonos")],
     ).fetchall()
     for layer, tabla, num_id, gj, area_ha in filas:
         agregar(layer, {"tabla": tabla, "num_id": num_id}, gj, "Polygon", float(area_ha or 0.0))
 
     # Polilíneas (se omite el símbolo decorativo del título)
-    archivo = carpeta / "polilineas.parquet"
-    if archivo.exists():
+    if (carpeta / "polilineas.parquet").exists():
         filas = con.execute(
             f"""SELECT layer, num_id, n_vertices,
                        ST_XMin(geometry), ST_YMin(geometry), ST_XMax(geometry), ST_YMax(geometry), {geom_expr}
-                FROM read_parquet('{paralela}/polilineas.parquet')"""
+                FROM read_parquet(?)""",
+            [parquet("polilineas")],
         ).fetchall()
         for layer, num_id, n_vertices, minx, miny, maxx, maxy, gj in filas:
             if es_simbolo_polilinea(layer, n_vertices, minx, miny, maxx, maxy):
@@ -164,17 +167,18 @@ def consultar_corte(con: duckdb.DuckDBPyConnection, carpeta: Path, crs: str) -> 
             agregar(layer, {"tabla": "P", "num_id": num_id}, gj, "Line")
 
     # Líneas
-    archivo = carpeta / "lineas.parquet"
-    if archivo.exists():
-        filas = con.execute(f"SELECT layer, {geom_expr} FROM read_parquet('{paralela}/lineas.parquet')").fetchall()
+    if (carpeta / "lineas.parquet").exists():
+        filas = con.execute(
+            f"SELECT layer, {geom_expr} FROM read_parquet(?)", [parquet("lineas")]
+        ).fetchall()
         for layer, gj in filas:
             agregar(layer, {"tabla": "L"}, gj, "Line")
 
     # Arcos (se omiten los 2 arcos decorativos del título)
-    archivo = carpeta / "arcos.parquet"
-    if archivo.exists():
+    if (carpeta / "arcos.parquet").exists():
         filas = con.execute(
-            f"SELECT layer, cuadro_x, cuadro_y, {geom_expr} FROM read_parquet('{paralela}/arcos.parquet')"
+            f"SELECT layer, cuadro_x, cuadro_y, {geom_expr} FROM read_parquet(?)",
+            [parquet("arcos")],
         ).fetchall()
         for layer, cuadro_x, cuadro_y, gj in filas:
             if es_simbolo_arco(layer, cuadro_x, cuadro_y):
@@ -182,11 +186,11 @@ def consultar_corte(con: duckdb.DuckDBPyConnection, carpeta: Path, crs: str) -> 
             agregar(layer, {"tabla": "A"}, gj, "Line")
 
     # Puntos: rasgos
-    archivo = carpeta / "rasgos.parquet"
-    if archivo.exists():
+    if (carpeta / "rasgos.parquet").exists():
         filas = con.execute(
             f"""SELECT layer, clave_r, nombre, concepto, {geom_expr}
-                FROM read_parquet('{paralela}/rasgos.parquet')"""
+                FROM read_parquet(?)""",
+            [parquet("rasgos")],
         ).fetchall()
         for layer, clave_r, nombre, concepto, gj in filas:
             etiqueta = nombre or concepto or clave_r
@@ -194,11 +198,11 @@ def consultar_corte(con: duckdb.DuckDBPyConnection, carpeta: Path, crs: str) -> 
 
     # Puntos: textos de una línea (angulo en décimas de grado)
     # Los textos del layer 012 son el bloque de título del mapa: se usan para el título del corte y no se dibujan.
-    archivo = carpeta / "textos.parquet"
-    if archivo.exists():
+    if (carpeta / "textos.parquet").exists():
         filas = con.execute(
             f"""SELECT layer, cadena, altura, angulo, ST_Y(geometry), {geom_expr}
-                FROM read_parquet('{paralela}/textos.parquet')"""
+                FROM read_parquet(?)""",
+            [parquet("textos")],
         ).fetchall()
         for layer, cadena, altura, angulo, y, gj in filas:
             if str(layer) == TITULO_LAYER:
@@ -212,8 +216,7 @@ def consultar_corte(con: duckdb.DuckDBPyConnection, carpeta: Path, crs: str) -> 
             )
 
     # Puntos: bloques de texto (solo los que tienen texto activo)
-    archivo = carpeta / "bloques_texto.parquet"
-    if archivo.exists():
+    if (carpeta / "bloques_texto.parquet").exists():
         cols = [
             "layer",
             "act_tex1", "act_tex2", "act_tex3", "act_tex4", "act_tex5",
@@ -222,7 +225,8 @@ def consultar_corte(con: duckdb.DuckDBPyConnection, carpeta: Path, crs: str) -> 
             "angulo1", "angulo2", "angulo3", "angulo4", "angulo5",
         ]
         filas = con.execute(
-            f"SELECT {', '.join(cols)}, {geom_expr} FROM read_parquet('{paralela}/bloques_texto.parquet')"
+            f"SELECT {', '.join(cols)}, {geom_expr} FROM read_parquet(?)",
+            [parquet("bloques_texto")],
         ).fetchall()
         for fila in filas:
             datos = dict(zip(cols, fila[:-1]))
@@ -267,10 +271,8 @@ def main() -> None:
         raise SystemExit(f"CRS inesperado: {crs}")
 
     out_dir: Path = args.out
+    out_dir.mkdir(parents=True, exist_ok=True)
     cortes_out = out_dir / "cortes"
-    cortes_out.mkdir(parents=True, exist_ok=True)
-    for viejo in cortes_out.glob("*.js"):
-        viejo.unlink()
 
     meta = {
         "ciudad": NOMBRES_CIUDAD.get(args.city, args.city),
@@ -285,64 +287,81 @@ def main() -> None:
     tiene_global = [False]
     total_features = 0
 
-    for carpeta in cortes_dirs:
-        corte = carpeta.name
-        capas_rows = con.execute(
-            "SELECT corte, corte_txt FROM read_parquet(?) GROUP BY 1, 2",
-            [str(carpeta / "parquet" / "capas.parquet").replace("\\", "/")],
-        ).fetchone()
-        if not capas_rows:
-            raise SystemExit(f"capas.parquet vacío en {carpeta}")
-        _, anio = capas_rows
+    with tempfile.TemporaryDirectory(prefix=".build-", dir=out_dir) as tmp:
+        tmp_dir = Path(tmp)
+        tmp_cortes = tmp_dir / "cortes"
+        tmp_cortes.mkdir()
 
-        features, stats, bounds, titulo = consultar_corte(con, carpeta / "parquet", crs)
-        total_features += len(features)
+        for carpeta in cortes_dirs:
+            corte = carpeta.name
+            capas_path = (carpeta / "parquet" / "capas.parquet").as_posix()
+            capas_rows = con.execute(
+                "SELECT corte, corte_txt FROM read_parquet(?) GROUP BY 1, 2",
+                [capas_path],
+            ).fetchone()
+            if not capas_rows:
+                raise SystemExit(f"capas.parquet vacío en {carpeta}")
+            _, anio = capas_rows
 
-        capas = con.execute(
-            "SELECT layer, nombre, color, activo, tipo FROM read_parquet(?) ORDER BY layer",
-            [str(carpeta / "parquet" / "capas.parquet").replace("\\", "/")],
-        ).fetchall()
-        capas_json = [
-            {"layer": l, "nombre": n, "color": str(c), "activo": bool(a), "tipo": t}
-            for l, n, c, a, t in capas
+            features, stats, bounds, titulo = consultar_corte(con, carpeta / "parquet", crs)
+            total_features += len(features)
+
+            capas = con.execute(
+                "SELECT layer, nombre, color, activo, tipo FROM read_parquet(?) ORDER BY layer",
+                [capas_path],
+            ).fetchall()
+            capas_json = [
+                {"layer": l, "nombre": n, "color": str(c), "activo": bool(a), "tipo": t}
+                for l, n, c, a, t in capas
+            ]
+            for c in capas_json:
+                prev = catalogo.setdefault(c["layer"], {"layer": c["layer"], "nombre": c["nombre"], "color": c["color"]})
+                if prev["nombre"] != c["nombre"] or prev["color"] != c["color"]:
+                    raise SystemExit(f"Metadatos inconsistentes para layer {c['layer']} en corte {corte}")
+
+            fc = {"type": "FeatureCollection", "features": features}
+            contenido = (
+                "window.SIHCA_CORTES = window.SIHCA_CORTES || {};\n"
+                f'window.SIHCA_CORTES["{corte}"] = '
+                + json.dumps(fc, ensure_ascii=False, separators=(",", ":"))
+                + ";\n"
+            )
+            (tmp_cortes / f"{corte}.js").write_text(contenido, encoding="utf-8")
+
+            if not tiene_global[0]:
+                bounds_global = bounds[:]
+                tiene_global[0] = True
+            else:
+                bounds_global[0] = min(bounds_global[0], bounds[0])
+                bounds_global[1] = min(bounds_global[1], bounds[1])
+                bounds_global[2] = max(bounds_global[2], bounds[2])
+                bounds_global[3] = max(bounds_global[3], bounds[3])
+
+            meta["cortes"].append({"corte": corte, "anio": str(anio), "titulo": titulo, "capas": capas_json, "stats": stats})
+            print(f"corte {corte} ({anio}) «{titulo}»: {len(features)} rasgos, {len(capas_json)} capas")
+
+        meta["capas"] = [catalogo[k] for k in sorted(catalogo)]
+        # Leaflet usa [[lat_min, lon_min], [lat_max, lon_max]]
+        meta["bounds"] = [
+            [round(bounds_global[1], 5), round(bounds_global[0], 5)],
+            [round(bounds_global[3], 5), round(bounds_global[2], 5)],
         ]
-        for c in capas_json:
-            prev = catalogo.setdefault(c["layer"], {"layer": c["layer"], "nombre": c["nombre"], "color": c["color"]})
-            if prev["nombre"] != c["nombre"] or prev["color"] != c["color"]:
-                raise SystemExit(f"Metadatos inconsistentes para layer {c['layer']} en corte {corte}")
-
-        fc = {"type": "FeatureCollection", "features": features}
-        contenido = (
-            "window.SIHCA_CORTES = window.SIHCA_CORTES || {};\n"
-            f'window.SIHCA_CORTES["{corte}"] = '
-            + json.dumps(fc, ensure_ascii=False, separators=(",", ":"))
-            + ";\n"
+        (tmp_dir / "meta.js").write_text(
+            "window.SIHCA_META = " + json.dumps(meta, ensure_ascii=False, separators=(",", ":")) + ";\n",
+            encoding="utf-8",
         )
-        (cortes_out / f"{corte}.js").write_text(contenido, encoding="utf-8")
 
-        if not tiene_global[0]:
-            bounds_global = bounds[:]
-            tiene_global[0] = True
-        else:
-            bounds_global[0] = min(bounds_global[0], bounds[0])
-            bounds_global[1] = min(bounds_global[1], bounds[1])
-            bounds_global[2] = max(bounds_global[2], bounds[2])
-            bounds_global[3] = max(bounds_global[3], bounds[3])
+        # Publicar sólo cuando todo se generó: reemplazar cortes, quitar sobrantes y al final meta.js.
+        cortes_out.mkdir(parents=True, exist_ok=True)
+        nuevos = sorted(tmp_cortes.glob("*.js"))
+        nombres = {p.name for p in nuevos}
+        for p in nuevos:
+            p.replace(cortes_out / p.name)
+        for viejo in cortes_out.glob("*.js"):
+            if viejo.name not in nombres:
+                viejo.unlink()
+        (tmp_dir / "meta.js").replace(out_dir / "meta.js")
 
-        meta["cortes"].append({"corte": corte, "anio": str(anio), "titulo": titulo, "capas": capas_json, "stats": stats})
-        print(f"corte {corte} ({anio}) «{titulo}»: {len(features)} rasgos, {len(capas_json)} capas")
-
-    meta["capas"] = [catalogo[k] for k in sorted(catalogo)]
-    # Leaflet usa [[lat_min, lon_min], [lat_max, lon_max]]
-    meta["bounds"] = [
-        [round(bounds_global[1], 5), round(bounds_global[0], 5)],
-        [round(bounds_global[3], 5), round(bounds_global[2], 5)],
-    ]
-    meta_path = out_dir / "meta.js"
-    meta_path.write_text(
-        "window.SIHCA_META = " + json.dumps(meta, ensure_ascii=False, separators=(",", ":")) + ";\n",
-        encoding="utf-8",
-    )
     print(f"Total: {total_features} rasgos, {len(meta['cortes'])} cortes, bounds={meta['bounds']}")
 
 

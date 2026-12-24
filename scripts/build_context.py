@@ -37,9 +37,17 @@ def descargar(url: str, destino: Path, timeout: int = 180) -> None:
     if destino.exists() and destino.stat().st_size > 0:
         return
     destino.parent.mkdir(parents=True, exist_ok=True)
+    parcial = destino.with_name(destino.name + ".part")
     req = urllib.request.Request(url, headers={"User-Agent": "SIHCA-map/1.0"})
-    with urllib.request.urlopen(req, timeout=timeout) as r, open(destino, "wb") as f:
-        shutil.copyfileobj(r, f)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r, open(parcial, "wb") as f:
+            shutil.copyfileobj(r, f)
+        if parcial.stat().st_size == 0:
+            raise RuntimeError(f"Descarga vacía: {url}")
+        parcial.replace(destino)
+    except BaseException:
+        parcial.unlink(missing_ok=True)
+        raise
 
 
 def construir_hillshade(out_dir: Path, bounds_meta: list, cache_dir: Path, pad: float = 0.05, exag: float = 4.0) -> None:
@@ -50,15 +58,25 @@ def construir_hillshade(out_dir: Path, bounds_meta: list, cache_dir: Path, pad: 
 
     tile = cache_dir / DEM_FILE
     descargar(DEM_URL, tile)
-    with rasterio.open(tile) as src:
-        oeste = max(oeste, src.bounds.left + 0.001)
-        sur = max(sur, src.bounds.bottom + 0.001)
-        este = min(este, src.bounds.right - 0.001)
-        norte = min(norte, src.bounds.top - 0.001)
-        ventana = from_bounds(oeste, sur, este, norte, src.transform).round_offsets().round_lengths()
-        z = src.read(1, window=ventana).astype("float64")
-        trans = wtransform(ventana, src.transform)
-        w, s, e, n = wbounds(ventana, src.transform)
+
+    def leer_tile():
+        with rasterio.open(tile) as src:
+            o = max(oeste, src.bounds.left + 0.001)
+            su = max(sur, src.bounds.bottom + 0.001)
+            es = min(este, src.bounds.right - 0.001)
+            no = min(norte, src.bounds.top - 0.001)
+            ventana = from_bounds(o, su, es, no, src.transform).round_offsets().round_lengths()
+            datos = src.read(1, window=ventana).astype("float64")
+            trans_local = wtransform(ventana, src.transform)
+            w_local, s_local, e_local, n_local = wbounds(ventana, src.transform)
+            return datos, trans_local, w_local, s_local, e_local, n_local
+
+    try:
+        z, trans, w, s, e, n = leer_tile()
+    except Exception:
+        tile.unlink(missing_ok=True)
+        descargar(DEM_URL, tile)
+        z, trans, w, s, e, n = leer_tile()
 
     lat_mid = (s + n) / 2.0
     xres = abs(trans.a) * 111320.0 * math.cos(math.radians(lat_mid))
@@ -89,18 +107,24 @@ def construir_hillshade(out_dir: Path, bounds_meta: list, cache_dir: Path, pad: 
     )
     img = Image.fromarray(np.clip(rgb, 0, 255).astype("uint8"), "RGB")
     img = img.resize((img.width * 2, img.height * 2), Image.LANCZOS)
-    img.save(out_dir / "hillshade.webp", quality=82, method=6)
+    webp_path = out_dir / "hillshade.webp"
+    webp_tmp = webp_path.with_name(webp_path.name + ".part")
+    img.save(webp_tmp, format="WEBP", quality=82, method=6)
+    webp_tmp.replace(webp_path)
 
     payload = {
         "url": "data/hillshade.webp",
         "bounds": [[round(s, 6), round(w, 6)], [round(n, 6), round(e, 6)]],
         "fuente": "Copernicus DEM GLO-30 (ESA)",
     }
-    (out_dir / "hillshade.js").write_text(
+    js_path = out_dir / "hillshade.js"
+    js_tmp = js_path.with_name(js_path.name + ".part")
+    js_tmp.write_text(
         "window.SIHCA_HILLSHADE = " + json.dumps(payload, ensure_ascii=False, separators=(",", ":")) + ";\n",
         encoding="utf-8",
     )
-    print(f"hillshade: {img.width}x{img.height}, {(out_dir / 'hillshade.webp').stat().st_size / 1024:.0f} KB, bounds={payload['bounds']}")
+    js_tmp.replace(js_path)
+    print(f"hillshade: {img.width}x{img.height}, {webp_path.stat().st_size / 1024:.0f} KB, bounds={payload['bounds']}")
 
 
 def main() -> None:
