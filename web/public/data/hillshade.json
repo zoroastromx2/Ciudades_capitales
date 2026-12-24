@@ -1,1 +1,1 @@
-{"url":"hillshade.webp","bounds":[[21.765694,-102.40375],[21.994583,-102.185694]],"fuente":"Copernicus DEM GLO-30 (ESA)"}
+{"fuente":"Copernicus DEM GLO-30 (ESA)","bounds":[[21.765694,-102.40375],[21.994583,-102.185694]],"variantes":[{"factor":0,"url":null},{"factor":0.5,"url":"hillshade-0.5.webp"},{"factor":1.0,"url":"hillshade.webp"},{"factor":1.5,"url":"hillshade-1.5.webp"},{"factor":2.0,"url":"hillshade-2.webp"}]}

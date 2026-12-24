@@ -2,9 +2,9 @@ export type LonLat = [number, number];
 
 export const RADIO_TIERRA_M = 6378137;
 export const ALTURA_UNIFORME_M = 150;
-export const EXAGERACION_MIN = 0.3;
-export const EXAGERACION_MAX = 1.5;
-export const EXAGERACION_DEFECTO = 0.6;
+export const EXAGERACION_MIN = 0;
+export const EXAGERACION_MAX = 0.5;
+export const EXAGERACION_DEFECTO = 0.1;
 export const METROS_POR_GRADO_LAT = 110540;
 export const METROS_POR_GRADO_LON_ECUADOR = 111320;
 
@@ -38,6 +38,14 @@ export function aMetrosLocales(
   // En Web Mercator la Y crece hacia el sur; usamos la misma convención local.
   const y = -(lat - origen[1]) * METROS_POR_GRADO_LAT;
   return [x, y];
+}
+
+export function metrosLocalesALonLat(x: number, y: number, origen: LonLat): LonLat {
+  const cosLat = Math.cos((origen[1] * Math.PI) / 180);
+  return [
+    origen[0] + x / (METROS_POR_GRADO_LON_ECUADOR * cosLat),
+    origen[1] - y / METROS_POR_GRADO_LAT,
+  ];
 }
 
 export function areaAnilloM2(anillo: LonLat[], origen: LonLat): number {

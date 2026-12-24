@@ -4,17 +4,20 @@ import { useEffect, useRef, useState } from "react";
 import * as maplibregl from "maplibre-gl";
 import { CapaManzanas3D } from "@/lib/capa3d";
 import { rutaPublica } from "@/lib/datos";
-import type { FeatureCollection, HillshadeMeta, Meta } from "@/lib/tipos";
 import { construirPrismasManzanas } from "@/lib/prismas";
+import { construirTerreno, muestrearElevacion } from "@/lib/terreno";
+import type { FeatureCollection, HillshadeMeta, Meta, TerrenoDem } from "@/lib/tipos";
 
 interface Props {
   meta: Meta;
   relieve: HillshadeMeta | null;
+  terreno: TerrenoDem | null;
   datos: FeatureCollection | null;
   anio: string;
   mostrarMapaBase: boolean;
   vista3D: boolean;
   exageracion: number;
+  factorRelieve: number;
   resetKey: number;
   onFalloMapaBase: () => void;
   onSeleccion: (texto: string | null) => void;
@@ -23,11 +26,13 @@ interface Props {
 export default function Mapa3D({
   meta,
   relieve,
+  terreno,
   datos,
   anio,
   mostrarMapaBase,
   vista3D,
   exageracion,
+  factorRelieve,
   resetKey,
   onFalloMapaBase,
   onSeleccion,
@@ -99,26 +104,6 @@ export default function Mapa3D({
     map.addControl(new maplibregl.AttributionControl({ compact: true }), "bottom-right");
 
     map.on("load", () => {
-      if (relieve) {
-        const [[sur, oeste], [norte, este]] = relieve.bounds;
-        map.addSource("relieve", {
-          type: "image",
-          url: rutaPublica(`data/${relieve.url}`),
-          coordinates: [
-            [oeste, norte],
-            [este, norte],
-            [este, sur],
-            [oeste, sur],
-          ],
-        });
-        map.addLayer({
-          id: "relieve",
-          type: "raster",
-          source: "relieve",
-          paint: { "raster-opacity": 1, "raster-fade-duration": 0 },
-        });
-      }
-
       map.addSource("osm", {
         type: "raster",
         tiles: [meta.mapaBaseUrl ?? "https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
@@ -199,22 +184,16 @@ export default function Mapa3D({
       mapRef.current = null;
     };
     // El mapa se crea una sola vez; los props se leen mediante refs/efectos.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [meta]);
 
   useEffect(() => {
     if (!listoRef.current) return;
     const map = mapRef.current;
     if (!map) return;
-    const mostrarBase = mostrarMapaBase;
-    if (mostrarBase) erroresBaseRef.current = 0;
-    if (relieve && map.getLayer("relieve")) {
-      map.setLayoutProperty("relieve", "visibility", mostrarBase ? "none" : "visible");
-    }
+    if (mostrarMapaBase) erroresBaseRef.current = 0;
     if (map.getLayer("mapa-base")) {
-      map.setLayoutProperty("mapa-base", "visibility", mostrarBase ? "visible" : "none");
+      map.setLayoutProperty("mapa-base", "visibility", mostrarMapaBase ? "visible" : "none");
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mostrarMapaBase, listo]);
 
   useEffect(() => {
@@ -244,6 +223,37 @@ export default function Mapa3D({
   useEffect(() => {
     const capa = capaRef.current;
     if (!listoRef.current || !capa) return;
+    if (!terreno) {
+      capa.setTerreno(null);
+      return;
+    }
+    const origen: [number, number] = [
+      (meta.bounds[0][1] + meta.bounds[1][1]) / 2,
+      (meta.bounds[0][0] + meta.bounds[1][0]) / 2,
+    ];
+    capa.setTerreno(construirTerreno(terreno, origen));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [terreno, listo]);
+
+  useEffect(() => {
+    const capa = capaRef.current;
+    const contenedor = contenedorRef.current;
+    if (!listoRef.current || !capa || !contenedor) return;
+    const activo = !!relieve && !!terreno && !mostrarMapaBase && factorRelieve > 0;
+    const variante = activo
+      ? relieve?.variantes.find((v) => v.url && Math.abs(v.factor - factorRelieve) < 1e-6)
+      : undefined;
+    const url = variante?.url ? rutaPublica(`data/${variante.url}`) : null;
+    capa.setTexturaTerreno(url);
+    capa.setTerrenoVisible(!!terreno && !!url, factorRelieve);
+    contenedor.dataset.relieve = activo && url ? String(factorRelieve) : "0";
+    contenedor.dataset.relieveUrl = url ?? "";
+    contenedor.dataset.terreno = !!terreno && !!url ? "visible" : "oculto";
+  }, [relieve, terreno, factorRelieve, mostrarMapaBase, listo]);
+
+  useEffect(() => {
+    const capa = capaRef.current;
+    if (!listoRef.current || !capa) return;
     if (!datos) {
       capa.setDatos(null);
       return;
@@ -252,10 +262,16 @@ export default function Mapa3D({
       (meta.bounds[0][1] + meta.bounds[1][1]) / 2,
       (meta.bounds[0][0] + meta.bounds[1][0]) / 2,
     ];
-    const prismas = construirPrismasManzanas(datos.features, { origen, exageracion });
+    const factorBase = relieve && terreno && !mostrarMapaBase ? factorRelieve : 0;
+    const elevacionBase =
+      factorBase > 0 && terreno
+        ? (lon: number, lat: number) =>
+            (muestrearElevacion(terreno, lon, lat) - terreno.elevacionBase) * factorBase
+        : undefined;
+    const prismas = construirPrismasManzanas(datos.features, { origen, exageracion, elevacionBase });
     capa.setDatos(prismas);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [datos, exageracion, listo]);
+  }, [datos, exageracion, factorRelieve, mostrarMapaBase, relieve, terreno, listo]);
 
   return <div id="mapa" ref={contenedorRef} role="application" aria-label="Mapa 3D del crecimiento urbano de Aguascalientes" />;
 }

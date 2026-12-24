@@ -252,11 +252,44 @@ class TestNavegador(unittest.TestCase):
         s.esperar("document.getElementById('mapa').dataset.pitch === '0.0'", timeout=6)
         self.assertEqual(s.eval("document.getElementById('btn-3d').textContent"), "3D")
 
-        # Exageración vertical controla la geometría sin errores
-        self.assertEqual(s.eval("document.getElementById('valor-exageracion').textContent"), "0.6×")
-        s.cambiar_valor("#slider-exageracion", "1.2")
-        s.esperar("document.getElementById('valor-exageracion').textContent === '1.2×'")
-        s.cambiar_valor("#slider-exageracion", "0.6")
+        # Exageración 3D: 0–0.5×, inicia en 0.10×
+        self.assertEqual(s.eval("document.getElementById('valor-exageracion').textContent"), "0.10×")
+        self.assertEqual(s.eval("document.getElementById('slider-exageracion').min"), "0")
+        self.assertEqual(s.eval("document.getElementById('slider-exageracion').max"), "0.5")
+        s.cambiar_valor("#slider-exageracion", "0.5")
+        s.esperar("document.getElementById('valor-exageracion').textContent === '0.50×'")
+        s.cambiar_valor("#slider-exageracion", "0")
+        s.esperar("document.getElementById('valor-exageracion').textContent === '0.00×'")
+        s.cambiar_valor("#slider-exageracion", "0.1")
+        s.esperar("document.getElementById('valor-exageracion').textContent === '0.10×'")
+
+        # Exageración del relieve: 5 niveles discretos, textura y terreno 3D activos
+        s.esperar(
+            "document.getElementById('mapa').dataset.terreno === 'visible' "
+            "&& document.getElementById('mapa').dataset.relieveUrl.endsWith('data/hillshade.webp')"
+        )
+        self.assertEqual(s.eval("document.getElementById('valor-relieve').textContent"), "1×")
+        self.assertEqual(s.eval("document.getElementById('slider-relieve').max"), "2")
+        s.cambiar_valor("#slider-relieve", "2")
+        s.esperar("document.getElementById('valor-relieve').textContent === '2×'")
+        s.esperar(
+            "document.getElementById('mapa').dataset.relieve === '2' "
+            "&& document.getElementById('mapa').dataset.relieveUrl.endsWith('data/hillshade-2.webp') "
+            "&& document.getElementById('mapa').dataset.terreno === 'visible'"
+        )
+        s.cambiar_valor("#slider-relieve", "0")
+        s.esperar("document.getElementById('valor-relieve').textContent === '0×'")
+        s.esperar(
+            "document.getElementById('mapa').dataset.relieve === '0' "
+            "&& document.getElementById('mapa').dataset.relieveUrl === '' "
+            "&& document.getElementById('mapa').dataset.terreno === 'oculto'"
+        )
+        s.cambiar_valor("#slider-relieve", "1")
+        s.esperar("document.getElementById('valor-relieve').textContent === '1×'")
+        s.esperar(
+            "document.getElementById('mapa').dataset.terreno === 'visible' "
+            "&& document.getElementById('mapa').dataset.relieveUrl.endsWith('data/hillshade.webp')"
+        )
 
         # Mapa base bloqueado -> debe caer al relieve local con aviso visible
         s.eval("document.getElementById('chk-mapa-base').click()")
@@ -266,6 +299,10 @@ class TestNavegador(unittest.TestCase):
         )
         self.assertTrue(s.eval("document.getElementById('estado').classList.contains('visible')"))
         self.assertIn("mapa base", s.eval("document.getElementById('estado').textContent").lower())
+        s.esperar(
+            "document.getElementById('mapa').dataset.terreno === 'visible' "
+            "&& !document.getElementById('slider-relieve').disabled"
+        )
 
         # Reproducción: avanza un corte y pausa
         s.cambiar_valor("#slider", 0)

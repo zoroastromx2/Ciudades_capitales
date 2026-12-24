@@ -1,6 +1,7 @@
 import type { CustomLayerInterface, CustomRenderMethodInput, Map as MapLibreMap } from "maplibre-gl";
 import * as THREE from "three";
 import type { DatosPrisma } from "./prismas";
+import type { DatosTerreno } from "./terreno";
 
 export class CapaManzanas3D implements CustomLayerInterface {
   readonly id = "manzanas-3d";
@@ -14,6 +15,13 @@ export class CapaManzanas3D implements CustomLayerInterface {
   private mesh?: THREE.Mesh;
   private material?: THREE.MeshLambertMaterial;
   private geometria?: THREE.BufferGeometry;
+  private terrenoMesh?: THREE.Mesh;
+  private materialTerreno?: THREE.MeshBasicMaterial;
+  private geometriaTerreno?: THREE.BufferGeometry;
+  private texturaTerreno?: THREE.Texture;
+  private texturaUrl?: string | null;
+  private texturaToken = 0;
+  private factorTerreno = 1;
   private origenMercator?: [number, number];
   private escalaMercator = 1;
 
@@ -35,6 +43,16 @@ export class CapaManzanas3D implements CustomLayerInterface {
       antialias: true,
     });
     this.renderer.autoClear = false;
+
+    this.materialTerreno = new THREE.MeshBasicMaterial({
+      side: THREE.DoubleSide,
+      toneMapped: false,
+    });
+    this.terrenoMesh = new THREE.Mesh(new THREE.BufferGeometry(), this.materialTerreno);
+    this.terrenoMesh.frustumCulled = false;
+    this.terrenoMesh.visible = false;
+    this.scene.add(this.terrenoMesh);
+
     this.material = new THREE.MeshLambertMaterial({
       vertexColors: true,
       side: THREE.DoubleSide,
@@ -47,16 +65,21 @@ export class CapaManzanas3D implements CustomLayerInterface {
   render(_gl: WebGL2RenderingContext, options: CustomRenderMethodInput): void {
     if (!this.renderer) return;
     // MapLibre 6: x/y mundo en píxeles globales (Mercator [0,1] × 512 × 2^zoom) y z en metros.
-    if (this.mesh && this.origenMercator) {
+    if (this.origenMercator) {
       const worldSize = 512 * Math.pow(2, this.map ? this.map.getZoom() : 0);
       const escalaXY = this.escalaMercator * worldSize;
-      this.mesh.position.set(
-        this.origenMercator[0] * worldSize,
-        this.origenMercator[1] * worldSize,
-        0,
-      );
-      this.mesh.scale.set(escalaXY, escalaXY, 1);
-      this.mesh.updateMatrixWorld(true);
+      const px = this.origenMercator[0] * worldSize;
+      const py = this.origenMercator[1] * worldSize;
+      if (this.mesh) {
+        this.mesh.position.set(px, py, 0);
+        this.mesh.scale.set(escalaXY, escalaXY, 1);
+        this.mesh.updateMatrixWorld(true);
+      }
+      if (this.terrenoMesh) {
+        this.terrenoMesh.position.set(px, py, 0);
+        this.terrenoMesh.scale.set(escalaXY, escalaXY, this.factorTerreno);
+        this.terrenoMesh.updateMatrixWorld(true);
+      }
     }
     this.camera.projectionMatrix.fromArray(Array.from(options.modelViewProjectionMatrix));
     this.camera.projectionMatrixInverse.copy(this.camera.projectionMatrix).invert();
@@ -66,19 +89,32 @@ export class CapaManzanas3D implements CustomLayerInterface {
   }
 
   onRemove(): void {
+    this.texturaToken++;
     this.limpiarGeometria();
+    this.limpiarTerreno();
+    this.aplicarTexturaTerreno(null);
     this.material?.dispose();
+    this.materialTerreno?.dispose();
     this.renderer?.dispose();
     this.mesh = undefined;
+    this.terrenoMesh = undefined;
     this.renderer = undefined;
     this.material = undefined;
+    this.materialTerreno = undefined;
     this.origenMercator = undefined;
   }
 
   setDatos(datos: DatosPrisma | null): void {
     this.limpiarGeometria();
     if (!this.mesh) return;
-    if (!datos || datos.cantidadManzanas === 0) {
+    if (!datos) {
+      this.mesh.visible = false;
+      this.map?.triggerRepaint();
+      return;
+    }
+    this.origenMercator = datos.origenMercator;
+    this.escalaMercator = datos.escalaMercator;
+    if (datos.cantidadManzanas === 0 || datos.positions.length === 0) {
       this.mesh.visible = false;
       this.map?.triggerRepaint();
       return;
@@ -90,9 +126,70 @@ export class CapaManzanas3D implements CustomLayerInterface {
     geometria.computeBoundingSphere();
     this.geometria = geometria;
     this.mesh.geometry = geometria;
+    this.mesh.visible = true;
+    this.map?.triggerRepaint();
+  }
+
+  setTerreno(datos: DatosTerreno | null): void {
+    this.limpiarTerreno();
+    if (!this.terrenoMesh) return;
+    if (!datos) {
+      this.terrenoMesh.visible = false;
+      this.map?.triggerRepaint();
+      return;
+    }
     this.origenMercator = datos.origenMercator;
     this.escalaMercator = datos.escalaMercator;
-    this.mesh.visible = true;
+    const geometria = new THREE.BufferGeometry();
+    geometria.setAttribute("position", new THREE.BufferAttribute(datos.positions, 3));
+    geometria.setAttribute("uv", new THREE.BufferAttribute(datos.uvs, 2));
+    geometria.setIndex(new THREE.BufferAttribute(datos.indices, 1));
+    geometria.computeBoundingSphere();
+    this.geometriaTerreno = geometria;
+    this.terrenoMesh.geometry = geometria;
+    this.map?.triggerRepaint();
+  }
+
+  setTerrenoVisible(visible: boolean, factor: number): void {
+    this.factorTerreno = Number.isFinite(factor) ? Math.max(0, factor) : 1;
+    if (this.terrenoMesh) {
+      this.terrenoMesh.visible = visible && !!this.geometriaTerreno;
+    }
+    this.map?.triggerRepaint();
+  }
+
+  setTexturaTerreno(url: string | null): void {
+    if (url === this.texturaUrl) return;
+    this.texturaUrl = url;
+    const token = ++this.texturaToken;
+    if (!url) {
+      this.aplicarTexturaTerreno(null);
+      return;
+    }
+    new THREE.TextureLoader().load(
+      url,
+      (textura) => {
+        if (token !== this.texturaToken) {
+          textura.dispose();
+          return;
+        }
+        textura.colorSpace = THREE.SRGBColorSpace;
+        this.aplicarTexturaTerreno(textura);
+      },
+      undefined,
+      () => {
+        if (token === this.texturaToken) this.texturaUrl = undefined;
+      },
+    );
+  }
+
+  private aplicarTexturaTerreno(textura: THREE.Texture | null): void {
+    if (this.materialTerreno) {
+      this.materialTerreno.map = textura;
+      this.materialTerreno.needsUpdate = true;
+    }
+    this.texturaTerreno?.dispose();
+    this.texturaTerreno = textura ?? undefined;
     this.map?.triggerRepaint();
   }
 
@@ -103,6 +200,15 @@ export class CapaManzanas3D implements CustomLayerInterface {
       this.geometria = undefined;
     }
     this.mesh.geometry = new THREE.BufferGeometry();
+  }
+
+  private limpiarTerreno(): void {
+    if (!this.terrenoMesh) return;
+    if (this.geometriaTerreno) {
+      this.geometriaTerreno.dispose();
+      this.geometriaTerreno = undefined;
+    }
+    this.terrenoMesh.geometry = new THREE.BufferGeometry();
   }
 
   tieneMalla(): boolean {

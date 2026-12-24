@@ -3,13 +3,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Mapa3D from "@/components/Mapa3D";
 import PanelCortes from "@/components/PanelCortes";
-import { cargarCorte, cargarHillshade, cargarMeta } from "@/lib/datos";
+import { cargarCorte, cargarHillshade, cargarMeta, cargarTerreno } from "@/lib/datos";
 import { EXAGERACION_DEFECTO, limitarExageracion } from "@/lib/mercator";
-import type { FeatureCollection, HillshadeMeta, Meta } from "@/lib/tipos";
+import { FACTOR_RELIEVE_DEFECTO, limitarFactorRelieve } from "@/lib/terreno";
+import type { FeatureCollection, HillshadeMeta, Meta, TerrenoDem } from "@/lib/tipos";
 
 export default function Home() {
   const [meta, setMeta] = useState<Meta | null>(null);
   const [relieve, setRelieve] = useState<HillshadeMeta | null>(null);
+  const [terreno, setTerreno] = useState<TerrenoDem | null>(null);
   const [idx, setIdx] = useState(0);
   const [datos, setDatos] = useState<FeatureCollection | null>(null);
   const [cargando, setCargando] = useState(true);
@@ -18,6 +20,7 @@ export default function Home() {
   const [reproduciendo, setReproduciendo] = useState(false);
   const [vista3D, setVista3D] = useState(false);
   const [exageracion, setExageracion] = useState(EXAGERACION_DEFECTO);
+  const [factorRelieve, setFactorRelieve] = useState(FACTOR_RELIEVE_DEFECTO);
   const [mostrarMapaBase, setMostrarMapaBase] = useState(false);
   const [resetKey, setResetKey] = useState(0);
   const [seleccion, setSeleccion] = useState<string | null>(null);
@@ -29,7 +32,7 @@ export default function Home() {
     let cancelado = false;
     async function iniciar() {
       try {
-        const [m, h] = await Promise.all([cargarMeta(), cargarHillshade()]);
+        const [m, h, t] = await Promise.all([cargarMeta(), cargarHillshade(), cargarTerreno()]);
         if (cancelado) return;
         const primero = m.cortes[0];
         const fc = await cargarCorte(primero.corte);
@@ -37,6 +40,7 @@ export default function Home() {
         cacheRef.current.set(primero.corte, fc);
         setMeta(m);
         setRelieve(h);
+        setTerreno(t);
         setDatos(fc);
         setIdx(0);
         setCargando(false);
@@ -130,7 +134,8 @@ export default function Home() {
         reproduciendo={reproduciendo}
         vista3D={vista3D}
         exageracion={exageracion}
-        hayRelieve={!!relieve}
+        factorRelieve={factorRelieve}
+        hayRelieve={!!relieve && !!terreno}
         mostrarMapaBase={mostrarMapaBase}
         onCambiarCorte={(nuevo) => {
           if (!meta) return;
@@ -151,6 +156,7 @@ export default function Home() {
         }}
         onCambiarVista3D={() => setVista3D((v) => !v)}
         onCambiarExageracion={(valor) => setExageracion(limitarExageracion(valor))}
+        onCambiarFactorRelieve={(valor) => setFactorRelieve(limitarFactorRelieve(valor))}
         onReencuadrar={() => setResetKey((v) => v + 1)}
         onCambiarFondo={(mapaBase) => {
           setMostrarMapaBase(mapaBase);
@@ -161,11 +167,13 @@ export default function Home() {
         <Mapa3D
           meta={meta}
           relieve={relieve}
+          terreno={terreno}
           datos={datos}
           anio={corteMeta.anio}
           mostrarMapaBase={mostrarMapaBase}
           vista3D={vista3D}
           exageracion={exageracion}
+          factorRelieve={factorRelieve}
           resetKey={resetKey}
           onFalloMapaBase={() => {
             setMostrarMapaBase(false);

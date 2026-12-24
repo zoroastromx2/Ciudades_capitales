@@ -52,11 +52,14 @@ class TestDatosGenerados(unittest.TestCase):
             "package.json", "package-lock.json", "next.config.ts", "tsconfig.json",
             "app/page.tsx", "app/layout.tsx", "app/globals.css",
             "components/Mapa3D.tsx", "components/PanelCortes.tsx",
-            "lib/capa3d.ts", "lib/datos.ts", "lib/mercator.ts", "lib/prismas.ts", "lib/tipos.ts",
+            "lib/capa3d.ts", "lib/datos.ts", "lib/mercator.ts", "lib/prismas.ts", "lib/terreno.ts", "lib/tipos.ts",
             "public/maplibre-gl-worker.js",
         ]:
             self.assertTrue((WEB / rel).is_file(), f"falta web/{rel}")
-        for rel in ["data/meta.json", "data/cortes/01.json", "data/cortes/09.json", "data/hillshade.json", "data/hillshade.webp"]:
+        for rel in [
+            "data/meta.json", "data/cortes/01.json", "data/cortes/09.json",
+            "data/hillshade.json", "data/hillshade.webp", "data/terreno.json",
+        ]:
             self.assertTrue((WEB / "public" / rel).is_file(), f"falta web/public/{rel}")
         self.assertEqual(sorted(p.stem for p in (DATA / "cortes").glob("*.json")), [f"{i:02d}" for i in range(1, 10)])
         self.assertFalse((ROOT / "site").exists(), "el frontend viejo site/ debe estar retirado")
@@ -108,8 +111,13 @@ class TestDatosGenerados(unittest.TestCase):
         self.assertIn("setWorkerUrl", mapa)
         self.assertIn("CapaManzanas3D", mapa)
         panel = (WEB / "components" / "PanelCortes.tsx").read_text(encoding="utf-8")
-        for ident in ('id="chk-relieve"', 'id="chk-mapa-base"', 'id="btn-3d"', 'id="slider-exageracion"', 'id="btn-play"'):
+        for ident in (
+            'id="chk-relieve"', 'id="chk-mapa-base"', 'id="btn-3d"',
+            'id="slider-exageracion"', 'id="slider-relieve"', 'id="btn-play"',
+        ):
             self.assertIn(ident, panel)
+        self.assertIn("construirTerreno", mapa)
+        self.assertIn("setTexturaTerreno", (WEB / "lib" / "capa3d.ts").read_text(encoding="utf-8"))
         self.assertNotIn("chk-actualidad", panel)
         self.assertNotIn("chk-satelite", panel)
         self.assertTrue((WEB / "public" / "maplibre-gl-worker.js").is_file())
@@ -160,11 +168,32 @@ class TestDatosGenerados(unittest.TestCase):
 
     def test_fondo_relieve(self):
         hill = json.loads((DATA / "hillshade.json").read_text(encoding="utf-8"))
-        self.assertEqual(hill["url"], "hillshade.webp")
         (lat_min, lon_min), (lat_max, lon_max) = hill["bounds"]
         self.assertTrue(21.6 < lat_min < lat_max < 22.2)
         self.assertTrue(-102.6 < lon_min < lon_max < -102.0)
-        self.assertGreater((DATA / hill["url"]).stat().st_size, 50_000)
+        variantes = {v["factor"]: v["url"] for v in hill["variantes"]}
+        self.assertEqual(sorted(variantes), [0, 0.5, 1, 1.5, 2])
+        self.assertIsNone(variantes[0])
+        self.assertEqual(variantes[1], "hillshade.webp")
+        for factor in (0.5, 1, 1.5, 2):
+            url = variantes[factor]
+            self.assertTrue(url, f"falta url para factor {factor}")
+            self.assertGreater((DATA / url).stat().st_size, 50_000, f"imagen muy chica: {url}")
+
+    def test_terreno_3d(self):
+        hill = json.loads((DATA / "hillshade.json").read_text(encoding="utf-8"))
+        ter = json.loads((DATA / "terreno.json").read_text(encoding="utf-8"))
+        self.assertEqual(ter["ancho"], 129)
+        self.assertEqual(ter["alto"], 129)
+        self.assertEqual(len(ter["elevaciones"]), 129 * 129)
+        self.assertEqual(ter["bounds"], hill["bounds"])
+        self.assertTrue(all(isinstance(v, int) for v in ter["elevaciones"]))
+        self.assertEqual(ter["elevacionMin"], min(ter["elevaciones"]))
+        self.assertEqual(ter["elevacionMax"], max(ter["elevaciones"]))
+        self.assertTrue(1000 < ter["elevacionMin"] < ter["elevacionMax"] < 4000)
+        self.assertTrue(ter["elevacionMin"] <= ter["elevacionBase"] <= ter["elevacionMax"])
+        base_idx = (ter["alto"] // 2) * ter["ancho"] + ter["ancho"] // 2
+        self.assertEqual(ter["elevacionBase"], ter["elevaciones"][base_idx])
 
     def test_simbolo_y_titulos_fuera_del_mapa(self):
         for corte_meta in self.meta["cortes"]:

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Genera el fondo de relieve (Copernicus DEM GLO-30) para el sitio."""
+"""Genera el fondo de relieve (Copernicus DEM GLO-30) y el terreno 3D para el sitio."""
 from __future__ import annotations
 
 import argparse
@@ -16,6 +16,7 @@ from PIL import Image
 from rasterio.windows import bounds as wbounds
 from rasterio.windows import from_bounds
 from rasterio.windows import transform as wtransform
+
 
 def tile_dem(bounds_meta: list, pad: float) -> tuple[str, str]:
     lat_min, lon_min = bounds_meta[0]
@@ -57,7 +58,21 @@ def descargar(url: str, destino: Path, timeout: int = 180) -> None:
         raise
 
 
-def construir_hillshade(out_dir: Path, bounds_meta: list, cache_dir: Path, pad: float = 0.05, exag: float = 4.0) -> None:
+def escribir_json(ruta: Path, payload: dict) -> None:
+    tmp = ruta.with_name(ruta.name + ".part")
+    tmp.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
+    tmp.replace(ruta)
+
+
+def construir_contexto(
+    out_dir: Path,
+    bounds_meta: list,
+    cache_dir: Path,
+    pad: float = 0.05,
+    exag_base: float = 4.0,
+    factores: tuple[float, ...] = (0.5, 1.0, 1.5, 2.0),
+    grid_terreno: int = 129,
+) -> None:
     lat_min, lon_min = bounds_meta[0]
     lat_max, lon_max = bounds_meta[1]
     oeste, sur = lon_min - pad, lat_min - pad
@@ -86,62 +101,93 @@ def construir_hillshade(out_dir: Path, bounds_meta: list, cache_dir: Path, pad: 
         descargar(dem_url, tile)
         z, trans, w, s, e, n = leer_tile()
 
+    bounds = [[round(s, 6), round(w, 6)], [round(n, 6), round(e, 6)]]
     lat_mid = (s + n) / 2.0
     xres = abs(trans.a) * 111320.0 * math.cos(math.radians(lat_mid))
     yres = abs(trans.e) * 110540.0
     drow, dcol = np.gradient(z, yres, xres)
     gx, gy = dcol, -drow
-    nx, ny, nz = -gx * exag, -gy * exag, np.ones_like(z)
-    norma = np.sqrt(nx * nx + ny * ny + nz * nz)
 
     azimut = math.radians(315.0)
     altitud = math.radians(45.0)
     lx = math.cos(altitud) * math.sin(azimut)
     ly = math.cos(altitud) * math.cos(azimut)
     lz = math.sin(altitud)
-    sombra = (nx * lx + ny * ly + nz * lz) / norma
-    delta = sombra - lz
-
-    k = 2.0
-    oscuro = np.clip(-delta * k, 0.0, 1.0)
-    claro = np.clip(delta * k, 0.0, 1.0)
     base = np.array([238, 231, 218], dtype=float)
     tono_oscuro = np.array([120, 104, 86], dtype=float)
     tono_claro = np.array([255, 253, 246], dtype=float)
-    rgb = (
-        base[None, None, :] * (1.0 - oscuro - claro)[..., None]
-        + tono_oscuro[None, None, :] * oscuro[..., None]
-        + tono_claro[None, None, :] * claro[..., None]
-    )
-    img = Image.fromarray(np.clip(rgb, 0, 255).astype("uint8"), "RGB")
-    img = img.resize((img.width * 2, img.height * 2), Image.LANCZOS)
-    webp_path = out_dir / "hillshade.webp"
-    webp_tmp = webp_path.with_name(webp_path.name + ".part")
-    img.save(webp_tmp, format="WEBP", quality=82, method=6)
-    webp_tmp.replace(webp_path)
 
-    payload = {
-        "url": "hillshade.webp",
-        "bounds": [[round(s, 6), round(w, 6)], [round(n, 6), round(e, 6)]],
-        "fuente": "Copernicus DEM GLO-30 (ESA)",
-    }
-    js_path = out_dir / "hillshade.json"
-    js_tmp = js_path.with_name(js_path.name + ".part")
-    js_tmp.write_text(
-        json.dumps(payload, ensure_ascii=False, separators=(",", ":")) + "\n",
-        encoding="utf-8",
+    variantes = [{"factor": 0, "url": None}]
+    for factor in factores:
+        exag = exag_base * factor
+        nx, ny, nz = -gx * exag, -gy * exag, np.ones_like(z)
+        norma = np.sqrt(nx * nx + ny * ny + nz * nz)
+        sombra = (nx * lx + ny * ly + nz * lz) / norma
+        delta = sombra - lz
+
+        k = 2.0
+        oscuro = np.clip(-delta * k, 0.0, 1.0)
+        claro = np.clip(delta * k, 0.0, 1.0)
+        rgb = (
+            base[None, None, :] * (1.0 - oscuro - claro)[..., None]
+            + tono_oscuro[None, None, :] * oscuro[..., None]
+            + tono_claro[None, None, :] * claro[..., None]
+        )
+        img = Image.fromarray(np.clip(rgb, 0, 255).astype("uint8"), "RGB")
+        img = img.resize((img.width * 2, img.height * 2), Image.LANCZOS)
+        nombre = "hillshade.webp" if abs(factor - 1.0) < 1e-9 else f"hillshade-{factor:g}.webp"
+        webp_path = out_dir / nombre
+        tmp = webp_path.with_name(webp_path.name + ".part")
+        img.save(tmp, format="WEBP", quality=82, method=6)
+        tmp.replace(webp_path)
+        variantes.append({"factor": factor, "url": nombre})
+        print(f"hillshade {factor:g}x: {img.width}x{img.height}, {webp_path.stat().st_size / 1024:.0f} KB")
+
+    escribir_json(
+        out_dir / "hillshade.json",
+        {
+            "fuente": "Copernicus DEM GLO-30 (ESA)",
+            "bounds": bounds,
+            "variantes": sorted(variantes, key=lambda v: v["factor"]),
+        },
     )
-    js_tmp.replace(js_path)
-    print(f"hillshade: {img.width}x{img.height}, {webp_path.stat().st_size / 1024:.0f} KB, bounds={payload['bounds']}")
+
+    # Malla de elevaciones para el terreno 3D (filas de norte a sur).
+    z_img = Image.fromarray(z.astype("float32"), mode="F")
+    z_grid = np.asarray(z_img.resize((grid_terreno, grid_terreno), Image.Resampling.BILINEAR), dtype="float32")
+    elevaciones = np.rint(z_grid).astype(int)
+    base_idx = grid_terreno // 2
+    elevacion_base = int(elevaciones[base_idx, base_idx])
+    terreno = {
+        "fuente": "Copernicus DEM GLO-30 (ESA)",
+        "bounds": bounds,
+        "ancho": grid_terreno,
+        "alto": grid_terreno,
+        "elevacionBase": elevacion_base,
+        "elevacionMin": int(elevaciones.min()),
+        "elevacionMax": int(elevaciones.max()),
+        "elevaciones": elevaciones.flatten().tolist(),
+    }
+    escribir_json(out_dir / "terreno.json", terreno)
+    print(
+        f"terreno: {grid_terreno}x{grid_terreno}, base={elevacion_base} m, "
+        f"rango={terreno['elevacionMin']}..{terreno['elevacionMax']} m, "
+        f"{(out_dir / 'terreno.json').stat().st_size / 1024:.0f} KB"
+    )
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="Genera el hillshade de fondo para el sitio SIHCA")
+    ap = argparse.ArgumentParser(description="Genera variantes de hillshade y terreno 3D para el sitio SIHCA")
     ap.add_argument("--out", type=Path, default=Path("web/public/data"))
     ap.add_argument("--cache", type=Path, default=Path(tempfile.gettempdir()) / "sihca_contexto")
+    ap.add_argument("--exag-base", type=float, default=4.0)
+    ap.add_argument("--factores", default="0.5,1,1.5,2")
     args = ap.parse_args()
+    factores = tuple(float(x) for x in args.factores.split(",") if x.strip())
+    if not factores:
+        raise SystemExit("Lista de factores vacía")
     meta = leer_meta(args.out)
-    construir_hillshade(args.out, meta["bounds"], args.cache)
+    construir_contexto(args.out, meta["bounds"], args.cache, exag_base=args.exag_base, factores=factores)
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 # Spec Delta: Manzanas 3D con Next.js, React, TypeScript, MapLibre y Three.js — V2
 
-Status: implemented
+Status: implemented (ajustes V3 en `SPEC-exageracion-hillshade.md`: exageración 3D 0–0.5× con inicio 0.10×, exageración del relieve en 5 niveles y terreno 3D de montañas)
 
 ## Objective
 
@@ -28,7 +28,8 @@ El sitio actual (`SPEC.md`, carpeta `site/`) es HTML + JS vanilla + Leaflet 2D; 
 - `scripts/build_data.py` y `scripts/build_context.py` siguen siendo la única fuente de verdad; ahora escriben **JSON plano** en `web/public/data/`:
   - `meta.json`: mismo contenido que `meta.js` (ciudad, cortes con `corte`, `anio`, `titulo`, `capas`, `stats`, `bounds`, `capas` global).
   - `cortes/NN.json`: `FeatureCollection` de cada corte, con las mismas propiedades (`layer`, `tabla`, `num_id`, `etiqueta`, `angulo`, `altura`).
-  - `hillshade.json` + `hillshade.webp`: `{url, bounds, fuente}`.
+  - `hillshade.json` + `hillshade-0.5.webp`/`hillshade.webp`/`hillshade-1.5.webp`/`hillshade-2.webp`: `{fuente, bounds, variantes: [{factor, url}]}` con los 5 niveles de exageración del relieve (0× sin imagen).
+  - `terreno.json`: malla de elevaciones del DEM Copernicus (`ancho`, `alto`, `bounds`, `elevacionBase`, `elevacionMin`, `elevacionMax`, `elevaciones`).
 - Se eliminan los envoltorios `window.SIHCA_*` y la carpeta `site/` como frontend publicado; el contenido histórico queda en el historial de git.
 - La escritura sigue siendo atómica (directorio temporal + reemplazo al final) y las validaciones de CRS/ciudad (`CIUDADES`, `tile_dem`) se conservan.
 - El cliente pide `meta.json` al iniciar y `cortes/NN.json` bajo demanda (con `basePath` correcto y caché en memoria por corte); muestra estado de carga/error sin dejar la pantalla en blanco.
@@ -37,14 +38,14 @@ El sitio actual (`SPEC.md`, carpeta `site/`) es HTML + JS vanilla + Leaflet 2D; 
 
 - **Mapa base:** instancia única de `maplibregl.Map` con estilo propio mínimo (`version: 8`, sin estilo remoto obligatorio), `center`/`zoom` iniciales derivados de `meta.bounds`, **vista inicial cenital** (`pitch: 0`, `bearing: 0`), botón **3D** que inclina con `easeTo` a `pitch: 55°` / `bearing: -15°` y regresa a cenital al pulsarlo de nuevo (label alterna “3D”/“2D”); `maxPitch: 75`, zoom máximo 19.
 - **Contexto (dos casillas excluyentes, igual que hoy):**
-  - **Relieve** (encendido por defecto): `hillshade.webp` local como `image` source + capa `raster` bajo los vectores.
-  - **Mapa base** (apagado): tiles OSM con `raster-saturation`/`raster-brightness` para aspecto claro; si fallan los tiles, aviso visible y regreso automático a Relieve.
+  - **Relieve** (encendido por defecto): malla 3D del DEM Copernicus (`terreno.json`) en la escena Three.js, texturizada con la variante de hillshade activa (`hillshade*.webp`); control **Exageración del relieve** de 0× a 2× en 5 niveles discretos (0.5×, default 1×). En 0× se oculta el relieve y queda fondo plano.
+  - **Mapa base** (apagado): tiles OSM con `raster-saturation`/`raster-brightness` para aspecto claro; si fallan los tiles, aviso visible y regreso automático a Relieve. El control de exageración del relieve se deshabilita mientras está activo Mapa base.
   - Atribución visible (Copernicus GLO-30; © OpenStreetMap contributors cuando aplique).
 - **Manzanas 3D (`layer` `012`):**
   - Capa custom de MapLibre (`type: 'custom'`, `renderingMode: '3d'`) que comparte el canvas/WebGL context con un `WebGLRenderer` de Three.js (`{ canvas, context, antialias: true }`).
   - La cámara de Three.js toma la matriz de MapLibre en `render(gl, matrix)` (`camera.projectionMatrix.fromArray(matrix)`); escena con `AmbientLight` + `DirectionalLight`, `depthTest` activo y `map.triggerRepaint()` en `move`/`moveend`.
-  - Cada manzana se convierte de lon/lat a coordenadas Web Mercator y se extruye como prisma (tapa superior + paredes laterales, normales para iluminación) con **la misma altura visual para todas las manzanas** (`altura_m = 150 × exageración`), multiplicada por un control deslizante de **exageración vertical** en el panel (0.3×–1.5×, por defecto 0.6×). Es altura visual, no altura real de edificios. Las manzanas se agrupan en un solo `BufferGeometry` fusionado por corte para evitar miles de mallas.
-  - Colores por `capas.color` (misma paleta que la V1); tapa superior más clara que las paredes para leer el volumen; opacidad suficiente para distinguir el relieve/mapa base.
+  - Cada manzana se convierte de lon/lat a coordenadas Web Mercator y se extruye como prisma (tapa superior + paredes laterales, normales para iluminación) con **la misma altura visual para todas las manzanas** (`altura_m = 150 × exageración`), multiplicada por un control deslizante de **exageración vertical** en el panel (0×–0.5×, por defecto 0.10×). En 0× solo se generan tapas planas sin paredes. Es altura visual, no altura real de edificios. Las manzanas se agrupan en un solo `BufferGeometry` fusionado por corte para evitar miles de mallas; cada manzana toma su cota base del DEM en su centro para apoyarse sobre el terreno 3D cuando el relieve está activo.
+  - Colores por `capas.color` (misma paleta que la V1); tapa y paredes con colores propios para leer el volumen; opacidad suficiente para distinguir el relieve/mapa base.
   - Al cambiar de corte: liberar geometrías/materiales anteriores (`dispose()`), reconstruir la geometría 3D y conservar la posición de cámara; no debe crecer la memoria GPU al recorrer los 9 cortes repetidamente.
   - Si WebGL no está disponible: mostrar mensaje claro y mantener al menos la vista 2D de respaldo o un aviso comprensible (sin pantalla en blanco).
 - **Alcance V1 (solo manzanas 3D + panel):** el cliente carga los cortes pero solo renderiza los polígonos de `layer` `012` (manzanas) en 3D; no se dibujan otras capas ni etiquetas/rasgos/textos en esta entrega (quedan en los JSON para V2).
@@ -52,14 +53,14 @@ El sitio actual (`SPEC.md`, carpeta `site/`) es HTML + JS vanilla + Leaflet 2D; 
 
 ### 4. Interfaz y paridad funcional
 
-- Panel lateral con: eyebrow `SIHCA · Aguascalientes`, **título histórico del corte** (`meta.cortes[].titulo`), año grande, slider 0..8, botones anterior/siguiente y reproducir/pausar (sin saltos: el siguiente paso espera a que termine la carga), tarjeta de manzanas (conteo y ha), botón **3D/2D**, control deslizante **Exageración 3D** (0.3×–1.5×, por defecto 0.6×), sección **Contexto** (Relieve/Mapa base) y pie con atribuciones. Sin lista de otras capas en V1.
+- Panel lateral con: eyebrow `SIHCA · Aguascalientes`, **título histórico del corte** (`meta.cortes[].titulo`), año grande, slider 0..8, botones anterior/siguiente y reproducir/pausar (sin saltos: el siguiente paso espera a que termine la carga), tarjeta de manzanas (conteo y ha), botón **3D/2D**, control deslizante **Exageración 3D** (0×–0.5×, por defecto 0.10×), sección **Contexto** (Relieve/Mapa base y **Exageración del relieve** 0×–2×, default 1×) y pie con atribuciones. Sin lista de otras capas en V1.
 - Al cambiar de corte se reemplaza la geometría 3D sin acumular; errores de carga muestran aviso y conservan el corte anterior.
 - Responsive básico (escritorio primero; en móvil panel inferior desplazable), controles nativos accesibles con foco visible y `aria-label`.
 - El botón de reproducir y el slider se comportan igual que en V1 (1.2 s por corte, pausa al llegar a 1993).
 
 ## Supuestos
 
-1. No existen alturas de construcción en la fuente: la extrusión es **visual, con la misma altura para todas las manzanas y ajustable con exageración vertical** (0.3×–1.5×, por defecto 0.6×); no representa altura real de edificios.
+1. No existen alturas de construcción en la fuente: la extrusión es **visual, con la misma altura para todas las manzanas y ajustable con exageración vertical** (0×–0.5×, por defecto 0.10×); no representa altura real de edificios. Las alturas del relieve sí provienen del DEM Copernicus.
 2. Se migra solo Aguascalientes (`AGUASCA`), los mismos 9 cortes y el mismo pipeline Python/DuckDB.
 3. V1 del nuevo sitio muestra **solo manzanas 3D + panel**; otras capas vectoriales y etiquetas se difieren a V2, aunque los JSON siguen incluyendo todos los rasgos.
 4. La migración **retira por completo** el frontend `site/` y su despliegue; no se mantiene una segunda versión publicada en paralelo.
@@ -107,11 +108,13 @@ web/
     PanelCortes.tsx   # timeline, reproducción, estadísticas, 3D, exageración, contexto
   lib/
     datos.ts          # fetch/caché de meta.json y cortes/NN.json con basePath
-    mercator.ts       # lon/lat -> Web Mercator, área y altura proporcional
-    prismas.ts        # construcción del BufferGeometry fusionado de manzanas
-    tipos.ts          # tipos de Meta, Corte, Feature, Capa
+    mercator.ts       # lon/lat -> Web Mercator, área y altura uniforme con exageración
+    prismas.ts        # construcción del BufferGeometry fusionado de manzanas (cota base opcional)
+    terreno.ts        # muestreo bilineal del DEM y malla 3D del terreno
+    capa3d.ts         # capa custom Three.js: terreno texturizado + manzanas
+    tipos.ts          # tipos de Meta, Corte, Feature, Capa, relieve y terreno
   public/
-    data/meta.json, cortes/NN.json, hillshade.json, hillshade.webp
+    data/meta.json, cortes/NN.json, hillshade*.webp, hillshade.json, terreno.json
 tests/
   test_data.py        # ahora lee web/public/data/*.json
   test_browser.py     # sirve web/out (o next dev) y prueba UI/3D/carga
@@ -150,8 +153,8 @@ const capa3d: maplibregl.CustomLayerInterface = {
 ## Testing Strategy
 
 - **Datos (`tests/test_data.py`):** actualizar para leer `web/public/data/*.json`; conservar fidelidad de conteos/áreas/coordenadas contra la fuente, títulos, validación de ciudad/tile DEM, peso y sin referencias a la carpeta vieja `site/`.
-- **Lógica TS (`npm test`):** Vitest sobre funciones puras: proyección lon/lat→Mercator, altura uniforme con exageración y límites, y construcción de prismas (vértices, tapas, paredes, misma altura para todas las manzanas).
-- **Navegador (`tests/test_browser.py`):** servir `web/out` por HTTP local y con Chrome headless verificar: carga inicial 1575 en vista cenital, botón 3D inclina y regresa, cambio a 1993, canvas WebGL con capa 3D activa (sin errores JS/WebGL en consola), control de exageración, cambio de contexto con tiles OSM bloqueados → respaldo a Relieve, reproducción/pausa y título/año.
+- **Lógica TS (`npm test`):** Vitest sobre funciones puras: proyección lon/lat→Mercator, altura uniforme con exageración 0–0.5× y límites, construcción de prismas (vértices, tapas, paredes, solo tapas en 0×, misma altura y cota base), muestreo bilineal del DEM y malla del terreno 3D.
+- **Navegador (`tests/test_browser.py`):** servir `web/out` por HTTP local y con Chrome headless verificar: carga inicial 1575 en vista cenital, botón 3D inclina y regresa, cambio a 1993, canvas WebGL con capa 3D activa (sin errores JS/WebGL en consola), controles de exageración de manzanas (0.10× inicial, 0× y 0.5×) y del relieve (textura/terreno cambian entre 0×, 1× y 2×), cambio de contexto con tiles OSM bloqueados → respaldo a Relieve, reproducción/pausa y título/año.
 - **CI (`.github/workflows/pages.yml`):** `npm ci`, `npm run typecheck`, `npm run lint`, `npm test`, `npm run build`, `python -m unittest` y prueba de navegador antes de subir `web/out`; acciones fijadas por SHA.
 - **Rendimiento manual:** medir cambio de corte 01→09 en escritorio; sin crecimiento de memoria GPU tras recorrer los 9 cortes 3 veces (revisar `renderer.info.memory` o perfil de memoria).
 
@@ -174,7 +177,7 @@ const capa3d: maplibregl.CustomLayerInterface = {
 ## Out of Scope (Deferred)
 
 - Alturas reales de edificios / datos LIDAR / modelos de manzana con altura por uso de suelo.
-- Terreno 3D real (DEM como malla en Three.js) o sombras dinámicas complejas; el relieve sigue siendo hillshade raster.
+- Hillshade dinámico con `raster-dem`/terrain tiles, recálculo DEM en cliente o sombras dinámicas complejas; el relieve 3D usa malla Three.js + variantes WebP pregeneradas.
 - Otras capas vectoriales del corte (cuerpos de agua, río, calles, templos, etc.) y etiquetas históricas con colisión — V2; en V1 solo se renderizan manzanas 3D + panel.
 - Otras ciudades y selector de ciudad (se conserva `CIUDADES` con `AGUASCA`).
 - Edición de datos, autenticación, backend, SSR/ISR o API routes.

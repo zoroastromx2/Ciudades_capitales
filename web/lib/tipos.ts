@@ -71,8 +71,24 @@ export interface FeatureCollection {
   features: Feature[];
 }
 
+export interface VarianteRelieve {
+  factor: number;
+  url: string | null;
+}
+
 export interface HillshadeMeta {
-  url: string;
-  bounds: [[number, number], [number, number]];
   fuente: string;
+  bounds: [[number, number], [number, number]];
+  variantes: VarianteRelieve[];
+}
+
+export interface TerrenoDem {
+  fuente: string;
+  bounds: [[number, number], [number, number]];
+  ancho: number;
+  alto: number;
+  elevacionBase: number;
+  elevacionMin: number;
+  elevacionMax: number;
+  elevaciones: number[];
 }

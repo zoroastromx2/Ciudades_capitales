@@ -239,6 +239,15 @@ input:focus-visible {
 
 .exageracion input { margin: 0; }
 
+.exageracion input:disabled {
+  cursor: default;
+  opacity: 0.4;
+}
+
+.exageracion.deshabilitado label {
+  opacity: 0.55;
+}
+
 .contexto {
   border-top: 1px solid var(--linea);
   padding-top: 12px;

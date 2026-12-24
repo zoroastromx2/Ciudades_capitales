@@ -3,6 +3,7 @@
 import { useId } from "react";
 import type { CorteMeta, Meta } from "@/lib/tipos";
 import { EXAGERACION_MAX, EXAGERACION_MIN } from "@/lib/mercator";
+import { FACTOR_RELIEVE_MAX, FACTOR_RELIEVE_MIN } from "@/lib/terreno";
 
 interface Props {
   meta: Meta;
@@ -12,18 +13,22 @@ interface Props {
   reproduciendo: boolean;
   vista3D: boolean;
   exageracion: number;
+  factorRelieve: number;
   hayRelieve: boolean;
   mostrarMapaBase: boolean;
   onCambiarCorte: (idx: number) => void;
   onPlay: () => void;
   onCambiarVista3D: () => void;
   onCambiarExageracion: (valor: number) => void;
+  onCambiarFactorRelieve: (valor: number) => void;
   onReencuadrar: () => void;
   onCambiarFondo: (mapaBase: boolean) => void;
 }
 
 const formato = new Intl.NumberFormat("es-MX");
 const formato1 = new Intl.NumberFormat("es-MX", { maximumFractionDigits: 1 });
+const formatoFactor = (valor: number) =>
+  `${Number.isInteger(valor) ? valor.toFixed(0) : valor.toFixed(1)}×`;
 
 export default function PanelCortes({
   meta,
@@ -33,17 +38,20 @@ export default function PanelCortes({
   reproduciendo,
   vista3D,
   exageracion,
+  factorRelieve,
   hayRelieve,
   mostrarMapaBase,
   onCambiarCorte,
   onPlay,
   onCambiarVista3D,
   onCambiarExageracion,
+  onCambiarFactorRelieve,
   onReencuadrar,
   onCambiarFondo,
 }: Props) {
   const sliderId = useId();
   const exagId = useId();
+  const relieveId = useId();
   const titulo = corteMeta.titulo || meta.ciudad;
   const st = corteMeta.stats["012"];
   const rango = `${meta.cortes[0].anio}–${meta.cortes[meta.cortes.length - 1].anio}`;
@@ -151,14 +159,14 @@ export default function PanelCortes({
         </div>
         <div className="exageracion">
           <label htmlFor={exagId}>
-            Exageración 3D <span id="valor-exageracion">{exageracion.toFixed(1)}×</span>
+            Exageración 3D <span id="valor-exageracion">{exageracion.toFixed(2)}×</span>
           </label>
           <input
             id="slider-exageracion"
             type="range"
             min={EXAGERACION_MIN}
             max={EXAGERACION_MAX}
-            step={0.1}
+            step={0.05}
             value={exageracion}
             onChange={(e) => onCambiarExageracion(Number(e.target.value))}
             aria-label="Exageración vertical 3D"
@@ -191,6 +199,22 @@ export default function PanelCortes({
           <span className="capa-nombre">Mapa base</span>
           <span className="capa-n">OSM</span>
         </label>
+        <div className={`exageracion${mostrarMapaBase || !hayRelieve ? " deshabilitado" : ""}`}>
+          <label htmlFor={relieveId}>
+            Exageración del relieve <span id="valor-relieve">{formatoFactor(factorRelieve)}</span>
+          </label>
+          <input
+            id="slider-relieve"
+            type="range"
+            min={FACTOR_RELIEVE_MIN}
+            max={FACTOR_RELIEVE_MAX}
+            step={0.5}
+            value={factorRelieve}
+            disabled={mostrarMapaBase || !hayRelieve}
+            onChange={(e) => onCambiarFactorRelieve(Number(e.target.value))}
+            aria-label="Exageración vertical del relieve"
+          />
+        </div>
       </section>
 
       <footer className="pie">

@@ -5,6 +5,7 @@ import {
   limitarExageracion,
   lonLatAMercator,
   metrosAMercator,
+  metrosLocalesALonLat,
   type LonLat,
 } from "./mercator";
 import type { Feature, FeaturePoligono, Posicion } from "./tipos";
@@ -12,6 +13,7 @@ import type { Feature, FeaturePoligono, Posicion } from "./tipos";
 export interface OpcionesPrismas {
   origen: LonLat;
   exageracion: number;
+  elevacionBase?: (lon: number, lat: number) => number;
   colorTapa?: string;
   colorPared?: string;
 }
@@ -54,6 +56,7 @@ export function construirPrismasManzanas(
 ): DatosPrisma {
   const origen = opciones.origen;
   const exageracion = limitarExageracion(opciones.exageracion);
+  const altura = alturaVisualManzana(exageracion);
   const colorTapa = new Color(opciones.colorTapa ?? "#e09a73");
   const colorPared = new Color(opciones.colorPared ?? "#b55c37");
 
@@ -71,50 +74,61 @@ export function construirPrismasManzanas(
       if (contorno.length < 3) continue;
       const locales = contorno.map(([lon, lat]) => aMetrosLocales(lon, lat, origen));
       let dobleArea = 0;
+      let sumaCx = 0;
+      let sumaCy = 0;
       for (let i = 0; i < locales.length; i++) {
         const [x1, y1] = locales[i];
         const [x2, y2] = locales[(i + 1) % locales.length];
-        dobleArea += x1 * y2 - x2 * y1;
+        const cruce = x1 * y2 - x2 * y1;
+        dobleArea += cruce;
+        sumaCx += (x1 + x2) * cruce;
+        sumaCy += (y1 + y2) * cruce;
       }
       if (dobleArea === 0) continue;
-      const altura = alturaVisualManzana(exageracion);
-
-      const tapa = colorTapa;
-      const pared = colorPared;
+      const [centroLon, centroLat] = metrosLocalesALonLat(
+        sumaCx / (3 * dobleArea),
+        sumaCy / (3 * dobleArea),
+        origen,
+      );
+      const baseBruta = opciones.elevacionBase ? opciones.elevacionBase(centroLon, centroLat) : 0;
+      const base = Number.isFinite(baseBruta) ? baseBruta : 0;
+      const tapaZ = base + altura;
 
       const vectores = locales.map(([x, y]) => new Vector2(x, y));
       const caras = ShapeUtils.triangulateShape(vectores, []);
       for (const [ia, ib, ic] of caras) {
         for (const idx of [ia, ib, ic]) {
           const [x, y] = locales[idx];
-          positions.push(x, y, altura);
+          positions.push(x, y, tapaZ);
           normals.push(0, 0, 1);
-          colors.push(tapa.r, tapa.g, tapa.b);
+          colors.push(colorTapa.r, colorTapa.g, colorTapa.b);
         }
       }
 
-      const signo = dobleArea >= 0 ? 1 : -1;
-      for (let i = 0; i < locales.length; i++) {
-        const [x1, y1] = locales[i];
-        const [x2, y2] = locales[(i + 1) % locales.length];
-        const dx = x2 - x1;
-        const dy = y2 - y1;
-        const longitud = Math.hypot(dx, dy);
-        if (longitud === 0) continue;
-        const nx = (signo * dy) / longitud;
-        const ny = (-signo * dx) / longitud;
+      if (altura > 0) {
+        const signo = dobleArea >= 0 ? 1 : -1;
+        for (let i = 0; i < locales.length; i++) {
+          const [x1, y1] = locales[i];
+          const [x2, y2] = locales[(i + 1) % locales.length];
+          const dx = x2 - x1;
+          const dy = y2 - y1;
+          const longitud = Math.hypot(dx, dy);
+          if (longitud === 0) continue;
+          const nx = (signo * dy) / longitud;
+          const ny = (-signo * dx) / longitud;
 
-        const agregarVertice = (x: number, y: number, z: number) => {
-          positions.push(x, y, z);
-          normals.push(nx, ny, 0);
-          colors.push(pared.r, pared.g, pared.b);
-        };
-        agregarVertice(x1, y1, 0);
-        agregarVertice(x2, y2, 0);
-        agregarVertice(x2, y2, altura);
-        agregarVertice(x1, y1, 0);
-        agregarVertice(x2, y2, altura);
-        agregarVertice(x1, y1, altura);
+          const agregarVertice = (x: number, y: number, z: number) => {
+            positions.push(x, y, z);
+            normals.push(nx, ny, 0);
+            colors.push(colorPared.r, colorPared.g, colorPared.b);
+          };
+          agregarVertice(x1, y1, base);
+          agregarVertice(x2, y2, base);
+          agregarVertice(x2, y2, tapaZ);
+          agregarVertice(x1, y1, base);
+          agregarVertice(x2, y2, tapaZ);
+          agregarVertice(x1, y1, tapaZ);
+        }
       }
 
       cantidadManzanas++;

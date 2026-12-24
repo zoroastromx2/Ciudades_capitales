@@ -1,4 +1,4 @@
-import type { FeatureCollection, HillshadeMeta, Meta } from "./tipos";
+import type { FeatureCollection, HillshadeMeta, Meta, TerrenoDem } from "./tipos";
 
 const BASE_PATH = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
 
@@ -25,6 +25,14 @@ export function cargarCorte(corte: string, signal?: AbortSignal): Promise<Featur
 export async function cargarHillshade(signal?: AbortSignal): Promise<HillshadeMeta | null> {
   try {
     return await pedirJson<HillshadeMeta>("data/hillshade.json", signal);
+  } catch {
+    return null;
+  }
+}
+
+export async function cargarTerreno(signal?: AbortSignal): Promise<TerrenoDem | null> {
+  try {
+    return await pedirJson<TerrenoDem>("data/terreno.json", signal);
   } catch {
     return null;
   }

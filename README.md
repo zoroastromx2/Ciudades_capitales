@@ -1,8 +1,8 @@
 # SIHCA — Manzanas 3D de Aguascalientes
 
-Sitio web estático (Next.js + React + TypeScript + MapLibre GL JS + Three.js) que muestra los 9 cortes históricos de Aguascalientes (1575–1993) con las manzanas (`layer 012`) extruidas en 3D, fondo de relieve Copernicus y mapa base OSM opcional. Se publica en GitHub Pages: https://zoroastromx2.github.io/Ciudades_capitales/
+Sitio web estático (Next.js + React + TypeScript + MapLibre GL JS + Three.js) que muestra los 9 cortes históricos de Aguascalientes (1575–1993) con las manzanas (`layer 012`) extruidas en 3D a altura uniforme (exageración 0–0.5×, inicio 0.10×), terreno 3D de montañas derivado del DEM Copernicus con exageración del relieve ajustable en 5 niveles (0×–2×) y mapa base OSM opcional. Se publica en GitHub Pages: https://zoroastromx2.github.io/Ciudades_capitales/
 
-La especificación de esta versión está en [`SPEC-manzanas-3d.md`](SPEC-manzanas-3d.md); el comportamiento histórico de la V1 en Leaflet se conserva como referencia en [`SPEC.md`](SPEC.md).
+Las especificaciones están en [`SPEC-manzanas-3d.md`](SPEC-manzanas-3d.md) y el delta V3 en [`SPEC-exageracion-hillshade.md`](SPEC-exageracion-hillshade.md); el comportamiento histórico de la V1 en Leaflet se conserva como referencia en [`SPEC.md`](SPEC.md).
 
 ## Requisitos
 
@@ -30,7 +30,7 @@ python -m pip install -r requirements.txt
 # Generar datos JSON en web\public\data (escritura atómica)
 python scripts\build_data.py --city AGUASCA --out web\public\data
 
-# Generar relieve local en web\public\data\hillshade.webp/.json
+# Generar variantes de relieve (hillshade*.webp) y terreno 3D (terreno.json) en web\public\data
 python scripts\build_context.py --out web\public\data --cache "%TEMP%\sihca_contexto"
 
 # Frontend
@@ -62,14 +62,15 @@ Cada push a `main` ejecuta `.github/workflows/pages.yml`: instala `web`, corre b
 
 ```text
 scripts/build_data.py        parquet -> web/public/data/meta.json y cortes/NN.json
-scripts/build_context.py     Copernicus DEM GLO-30 -> web/public/data/hillshade.webp/.json
+scripts/build_context.py     Copernicus DEM GLO-30 -> web/public/data/hillshade*.webp/.json y terreno.json
 web/                         app Next.js (App Router, export estático)
-  app/, components/, lib/    UI, mapa MapLibre + capa Three.js, lógica pura
+  app/, components/, lib/    UI, mapa MapLibre + capa Three.js (terreno + manzanas), lógica pura
   public/data/               datos generados incluidos en el repo
   scripts/copiar-worker.mjs  copia el worker de MapLibre a public/ (postinstall)
 tests/test_data.py           integridad y fidelidad de datos generados
 tests/test_browser.py        prueba de humo en Chrome headless (CDP)
 SPEC-manzanas-3d.md          especificación V2 (manzanas 3D)
+SPEC-exageracion-hillshade.md delta V3 (exageración 3D, relieve y terreno)
 SPEC.md                      especificación histórica V1
 requirements.txt             dependencias Python fijadas
 ```
