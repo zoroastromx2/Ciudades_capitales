@@ -59,6 +59,9 @@ export class CapaManzanas3D implements CustomLayerInterface {
     });
     this.mesh = new THREE.Mesh(new THREE.BufferGeometry(), this.material);
     this.mesh.frustumCulled = false;
+    // Oculto hasta tener geometría con normales: compilar el material con la geometría vacía
+    // deja el programa en FLAT_SHADED (normales por derivadas) y produce ruido al extruir.
+    this.mesh.visible = false;
     this.scene.add(this.mesh);
   }
 
