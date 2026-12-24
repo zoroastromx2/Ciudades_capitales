@@ -12,27 +12,36 @@ import duckdb
 import pyarrow.parquet as pq
 
 DEFAULT_SOURCE = Path(r"E:\Disco D\IRIS 4.0\2026\SIHCA\EXPORT_GEO")
-NOMBRES_CIUDAD = {"AGUASCA": "Aguascalientes"}
 
-# AGUASCA: gráfico decorativo (cerro/cruz) repetido en layer 012 en todos los cortes:
+# Gráfico decorativo (cerro/cruz) repetido en layer 012 en todos los cortes de cada ciudad:
 # 2 arcos (tabla A) + 13 polilíneas de 2 vértices (tabla P) alrededor del título del mapa.
-SIMBOLO_ARCOS = ((771543.6494426727, 2429638.6216011047), (772572.3507509232, 2429719.29120636))
-SIMBOLO_POLILINEA_BBOX = (771200.0, 2428200.0, 772900.0, 2429700.0)
+CIUDADES = {
+    "AGUASCA": {
+        "nombre": "Aguascalientes",
+        "simbolo_arcos": ((771543.6494426727, 2429638.6216011047), (772572.3507509232, 2429719.29120636)),
+        "simbolo_polilinea_bbox": (771200.0, 2428200.0, 772900.0, 2429700.0),
+    },
+}
 TITULO_LAYER = "012"
 CONECTORES_TITULO = {"de", "del", "la", "las", "los", "y"}
 ACENTOS_TITULO = {"asuncion": "Asunción"}
 
 
-def es_simbolo_arco(layer, cuadro_x, cuadro_y) -> bool:
+def es_simbolo_arco(layer, cuadro_x, cuadro_y, cfg=None) -> bool:
+    cfg = cfg or CIUDADES["AGUASCA"]
     if str(layer) != "012" or cuadro_x is None or cuadro_y is None:
         return False
-    return any(abs(float(cuadro_x) - cx) < 0.5 and abs(float(cuadro_y) - cy) < 0.5 for cx, cy in SIMBOLO_ARCOS)
+    return any(
+        abs(float(cuadro_x) - cx) < 0.5 and abs(float(cuadro_y) - cy) < 0.5
+        for cx, cy in cfg["simbolo_arcos"]
+    )
 
 
-def es_simbolo_polilinea(layer, n_vertices, minx, miny, maxx, maxy) -> bool:
+def es_simbolo_polilinea(layer, n_vertices, minx, miny, maxx, maxy, cfg=None) -> bool:
+    cfg = cfg or CIUDADES["AGUASCA"]
     if str(layer) != "012" or n_vertices != 2:
         return False
-    x0, y0, x1, y1 = SIMBOLO_POLILINEA_BBOX
+    x0, y0, x1, y1 = cfg["simbolo_polilinea_bbox"]
     return minx >= x0 and maxx <= x1 and miny >= y0 and maxy <= y1
 
 
@@ -58,7 +67,7 @@ def detectar_crs(parquet_path: Path) -> str:
     meta = pq.read_metadata(parquet_path).metadata or {}
     raw = meta.get(b"geo")
     if not raw:
-        return "EPSG:4326"
+        raise ValueError(f"Sin metadata geo/CRS en {parquet_path}")
     geo = json.loads(raw)
     crs = geo["columns"]["geometry"]["crs"]
     code = crs.get("id", {}).get("code") or crs.get("base_crs", {}).get("id", {}).get("code")
@@ -123,7 +132,7 @@ def sumar_stat(stats: dict, layer: str, familia: str, area_ha: float = 0.0) -> N
         st["n_point"] += 1
 
 
-def consultar_corte(con: duckdb.DuckDBPyConnection, carpeta: Path, crs: str) -> tuple[list[dict], dict, list[float], str]:
+def consultar_corte(con: duckdb.DuckDBPyConnection, carpeta: Path, crs: str, cfg: dict) -> tuple[list[dict], dict, list[float], str]:
     def parquet(tabla: str) -> str:
         return (carpeta / f"{tabla}.parquet").as_posix()
 
@@ -162,7 +171,7 @@ def consultar_corte(con: duckdb.DuckDBPyConnection, carpeta: Path, crs: str) -> 
             [parquet("polilineas")],
         ).fetchall()
         for layer, num_id, n_vertices, minx, miny, maxx, maxy, gj in filas:
-            if es_simbolo_polilinea(layer, n_vertices, minx, miny, maxx, maxy):
+            if es_simbolo_polilinea(layer, n_vertices, minx, miny, maxx, maxy, cfg):
                 continue
             agregar(layer, {"tabla": "P", "num_id": num_id}, gj, "Line")
 
@@ -181,7 +190,7 @@ def consultar_corte(con: duckdb.DuckDBPyConnection, carpeta: Path, crs: str) -> 
             [parquet("arcos")],
         ).fetchall()
         for layer, cuadro_x, cuadro_y, gj in filas:
-            if es_simbolo_arco(layer, cuadro_x, cuadro_y):
+            if es_simbolo_arco(layer, cuadro_x, cuadro_y, cfg):
                 continue
             agregar(layer, {"tabla": "A"}, gj, "Line")
 
@@ -253,6 +262,10 @@ def main() -> None:
     ap.add_argument("--out", type=Path, default=Path("site/data"))
     args = ap.parse_args()
 
+    cfg = CIUDADES.get(args.city)
+    if not cfg:
+        raise SystemExit(f"Ciudad no configurada: {args.city}. Disponibles: {', '.join(sorted(CIUDADES))}")
+
     ciudad_dir = args.source / args.city
     if not ciudad_dir.is_dir():
         raise SystemExit(f"No existe la carpeta de ciudad: {ciudad_dir}")
@@ -269,13 +282,20 @@ def main() -> None:
     crs = detectar_crs(cortes_dirs[0] / "parquet" / "poligonos.parquet")
     if not re.fullmatch(r"EPSG:\d+", crs):
         raise SystemExit(f"CRS inesperado: {crs}")
+    for carpeta in cortes_dirs:
+        for tabla in ("poligonos", "polilineas", "lineas", "arcos", "rasgos", "textos", "bloques_texto"):
+            ruta = carpeta / "parquet" / f"{tabla}.parquet"
+            if ruta.exists():
+                crs_tabla = detectar_crs(ruta)
+                if crs_tabla != crs:
+                    raise SystemExit(f"CRS inconsistente en {ruta}: {crs_tabla} != {crs}")
 
     out_dir: Path = args.out
     out_dir.mkdir(parents=True, exist_ok=True)
     cortes_out = out_dir / "cortes"
 
     meta = {
-        "ciudad": NOMBRES_CIUDAD.get(args.city, args.city),
+        "ciudad": cfg["nombre"],
         "localidad": args.city,
         "crs_origen": crs,
         "bounds": None,
@@ -296,23 +316,27 @@ def main() -> None:
             corte = carpeta.name
             capas_path = (carpeta / "parquet" / "capas.parquet").as_posix()
             capas_rows = con.execute(
-                "SELECT corte, corte_txt FROM read_parquet(?) GROUP BY 1, 2",
-                [capas_path],
-            ).fetchone()
-            if not capas_rows:
-                raise SystemExit(f"capas.parquet vacío en {carpeta}")
-            _, anio = capas_rows
-
-            features, stats, bounds, titulo = consultar_corte(con, carpeta / "parquet", crs)
-            total_features += len(features)
-
-            capas = con.execute(
-                "SELECT layer, nombre, color, activo, tipo FROM read_parquet(?) ORDER BY layer",
+                """SELECT DISTINCT corte, corte_txt, layer, nombre, color, activo, tipo
+                   FROM read_parquet(?) ORDER BY layer""",
                 [capas_path],
             ).fetchall()
+            if not capas_rows:
+                raise SystemExit(f"capas.parquet vacío en {carpeta}")
+            pares = {(str(r[0]), "" if r[1] is None else str(r[1])) for r in capas_rows}
+            if len(pares) != 1:
+                raise SystemExit(f"capas.parquet con corte/año ambiguo en {carpeta}: {sorted(pares)}")
+            corte_src, anio = next(iter(pares))
+            if corte_src != corte:
+                raise SystemExit(f"carpeta {corte} no coincide con capas.corte={corte_src}")
+            if not anio:
+                raise SystemExit(f"corte {corte} sin corte_txt")
+
+            features, stats, bounds, titulo = consultar_corte(con, carpeta / "parquet", crs, cfg)
+            total_features += len(features)
+
             capas_json = [
-                {"layer": l, "nombre": n, "color": str(c), "activo": bool(a), "tipo": t}
-                for l, n, c, a, t in capas
+                {"layer": r[2], "nombre": r[3], "color": str(r[4]), "activo": bool(r[5]), "tipo": r[6]}
+                for r in capas_rows
             ]
             for c in capas_json:
                 prev = catalogo.setdefault(c["layer"], {"layer": c["layer"], "nombre": c["nombre"], "color": c["color"]})

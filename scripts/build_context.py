@@ -17,12 +17,20 @@ from rasterio.windows import bounds as wbounds
 from rasterio.windows import from_bounds
 from rasterio.windows import transform as wtransform
 
-DEM_URL = (
-    "https://copernicus-dem-30m.s3.amazonaws.com/"
-    "Copernicus_DSM_COG_10_N21_00_W103_00_DEM/"
-    "Copernicus_DSM_COG_10_N21_00_W103_00_DEM.tif"
-)
-DEM_FILE = "copernicus_N21_W103.tif"
+def tile_dem(bounds_meta: list, pad: float) -> tuple[str, str]:
+    lat_min, lon_min = bounds_meta[0]
+    lat_max, lon_max = bounds_meta[1]
+    oeste, sur = lon_min - pad, lat_min - pad
+    este, norte = lon_max + pad, lat_max + pad
+    lat0 = math.floor(sur)
+    lon0 = math.floor(oeste)
+    if math.floor(norte) != lat0 or math.floor(este) != lon0:
+        raise SystemExit("El área cruza más de un tile DEM de Copernicus; se requiere mosaico")
+    lat_tag = f"N{lat0:02d}" if lat0 >= 0 else f"S{abs(lat0):02d}"
+    lon_tag = f"E{lon0:03d}" if lon0 >= 0 else f"W{abs(lon0):03d}"
+    dem_id = f"Copernicus_DSM_COG_10_{lat_tag}_00_{lon_tag}_00_DEM"
+    url = f"https://copernicus-dem-30m.s3.amazonaws.com/{dem_id}/{dem_id}.tif"
+    return url, f"copernicus_{lat_tag}_{lon_tag}.tif"
 
 
 def leer_meta(out_dir: Path) -> dict:
@@ -56,8 +64,9 @@ def construir_hillshade(out_dir: Path, bounds_meta: list, cache_dir: Path, pad: 
     oeste, sur = lon_min - pad, lat_min - pad
     este, norte = lon_max + pad, lat_max + pad
 
-    tile = cache_dir / DEM_FILE
-    descargar(DEM_URL, tile)
+    dem_url, dem_file = tile_dem(bounds_meta, pad)
+    tile = cache_dir / dem_file
+    descargar(dem_url, tile)
 
     def leer_tile():
         with rasterio.open(tile) as src:
@@ -75,7 +84,7 @@ def construir_hillshade(out_dir: Path, bounds_meta: list, cache_dir: Path, pad: 
         z, trans, w, s, e, n = leer_tile()
     except Exception:
         tile.unlink(missing_ok=True)
-        descargar(DEM_URL, tile)
+        descargar(dem_url, tile)
         z, trans, w, s, e, n = leer_tile()
 
     lat_mid = (s + n) / 2.0

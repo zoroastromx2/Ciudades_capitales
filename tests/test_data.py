@@ -144,6 +144,20 @@ class TestDatosGenerados(unittest.TestCase):
         self.assertEqual(s09["area_ha"], 3698.9)
         self.assertGreater(s09["n_pol"], s01["n_pol"])
 
+    def test_config_ciudad_y_tile_dem(self):
+        import sys
+        sys.path.insert(0, str(ROOT / "scripts"))
+        import build_context
+        import build_data
+
+        self.assertIn("AGUASCA", build_data.CIUDADES)
+        self.assertEqual(build_data.CIUDADES["AGUASCA"]["nombre"], "Aguascalientes")
+        url, filename = build_context.tile_dem(self.meta["bounds"], 0.05)
+        self.assertEqual(filename, "copernicus_N21_W103.tif")
+        self.assertIn("Copernicus_DSM_COG_10_N21_00_W103_00_DEM", url)
+        with self.assertRaises(SystemExit):
+            build_context.tile_dem([[10.1, -102.1], [10.2, -102.0]], 0.05)
+
     def test_fondo_relieve(self):
         htxt = (DATA / "hillshade.js").read_text(encoding="utf-8")
         hpref = "window.SIHCA_HILLSHADE = "
@@ -163,6 +177,39 @@ class TestDatosGenerados(unittest.TestCase):
                     f["properties"]["layer"] == "012" and f["geometry"]["type"] == "Point",
                     f"quedó un texto de título en el mapa del corte {corte_meta['corte']}",
                 )
+
+    @unittest.skipUnless(FUENTE.is_dir(), f"no está la fuente {FUENTE}")
+    def test_coordenadas_coinciden_con_fuente(self):
+        import duckdb
+
+        con = duckdb.connect()
+        con.execute("LOAD spatial; SET geometry_always_xy = true;")
+        d = (FUENTE / "09" / "parquet").as_posix()
+        fc = self.cortes["09"]
+        muestras = [
+            f for f in fc["features"]
+            if f["properties"].get("tabla") == "P" and f["properties"].get("num_id") is not None
+        ][:15]
+
+        def redondear(c):
+            if isinstance(c[0], (int, float)):
+                return [round(float(v), 6) for v in c]
+            return [redondear(x) for x in c]
+
+        self.assertGreater(len(muestras), 0)
+        for f in muestras:
+            row = con.execute(
+                """SELECT ST_AsGeoJSON(ST_Transform(geometry, 'EPSG:32613', 'EPSG:4326'))
+                   FROM read_parquet(?) WHERE layer = ? AND tabla = 'P' AND num_id = ?""",
+                [f"{d}/poligonos.parquet", f["properties"]["layer"], f["properties"]["num_id"]],
+            ).fetchone()
+            self.assertIsNotNone(row)
+            esperado = json.loads(row[0])
+            self.assertEqual(
+                redondear(f["geometry"]["coordinates"]),
+                redondear(esperado["coordinates"]),
+                f"coordenadas distintas para num_id={f['properties']['num_id']}",
+            )
 
     @unittest.skipUnless(FUENTE.is_dir(), f"no está la fuente {FUENTE}")
     def test_fidelidad_contra_fuente(self):
