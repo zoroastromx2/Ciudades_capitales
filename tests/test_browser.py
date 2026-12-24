@@ -50,6 +50,7 @@ class SesionNavegador:
                 "--headless=new",
                 "--disable-gpu",
                 "--no-sandbox",
+                "--disable-dev-shm-usage",
                 "--hide-scrollbars",
                 "--no-first-run",
                 f"--remote-debugging-port={self.puerto}",

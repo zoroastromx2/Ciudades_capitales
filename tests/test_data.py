@@ -147,8 +147,11 @@ class TestDatosGenerados(unittest.TestCase):
     def test_config_ciudad_y_tile_dem(self):
         import sys
         sys.path.insert(0, str(ROOT / "scripts"))
-        import build_context
-        import build_data
+        try:
+            import build_context
+            import build_data
+        except ImportError as err:
+            self.skipTest(f"faltan dependencias de build: {err}")
 
         self.assertIn("AGUASCA", build_data.CIUDADES)
         self.assertEqual(build_data.CIUDADES["AGUASCA"]["nombre"], "Aguascalientes")
