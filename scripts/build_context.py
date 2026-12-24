@@ -34,11 +34,10 @@ def tile_dem(bounds_meta: list, pad: float) -> tuple[str, str]:
 
 
 def leer_meta(out_dir: Path) -> dict:
-    texto = (out_dir / "meta.js").read_text(encoding="utf-8")
-    prefijo = "window.SIHCA_META = "
-    if not texto.startswith(prefijo):
-        raise SystemExit(f"meta.js inesperado en {out_dir}")
-    return json.loads(texto[len(prefijo):].strip().rstrip(";"))
+    ruta = out_dir / "meta.json"
+    if not ruta.is_file():
+        raise SystemExit(f"meta.json no encontrado en {out_dir}")
+    return json.loads(ruta.read_text(encoding="utf-8"))
 
 
 def descargar(url: str, destino: Path, timeout: int = 180) -> None:
@@ -122,14 +121,14 @@ def construir_hillshade(out_dir: Path, bounds_meta: list, cache_dir: Path, pad: 
     webp_tmp.replace(webp_path)
 
     payload = {
-        "url": "data/hillshade.webp",
+        "url": "hillshade.webp",
         "bounds": [[round(s, 6), round(w, 6)], [round(n, 6), round(e, 6)]],
         "fuente": "Copernicus DEM GLO-30 (ESA)",
     }
-    js_path = out_dir / "hillshade.js"
+    js_path = out_dir / "hillshade.json"
     js_tmp = js_path.with_name(js_path.name + ".part")
     js_tmp.write_text(
-        "window.SIHCA_HILLSHADE = " + json.dumps(payload, ensure_ascii=False, separators=(",", ":")) + ";\n",
+        json.dumps(payload, ensure_ascii=False, separators=(",", ":")) + "\n",
         encoding="utf-8",
     )
     js_tmp.replace(js_path)
@@ -138,7 +137,7 @@ def construir_hillshade(out_dir: Path, bounds_meta: list, cache_dir: Path, pad: 
 
 def main() -> None:
     ap = argparse.ArgumentParser(description="Genera el hillshade de fondo para el sitio SIHCA")
-    ap.add_argument("--out", type=Path, default=Path("site/data"))
+    ap.add_argument("--out", type=Path, default=Path("web/public/data"))
     ap.add_argument("--cache", type=Path, default=Path(tempfile.gettempdir()) / "sihca_contexto")
     args = ap.parse_args()
     meta = leer_meta(args.out)

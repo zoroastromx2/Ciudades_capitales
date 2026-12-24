@@ -1,0 +1,78 @@
+export interface CapaMeta {
+  layer: string;
+  nombre: string;
+  color: string;
+  activo?: boolean;
+  tipo?: string;
+}
+
+export interface StatsCapa {
+  n: number;
+  n_pol: number;
+  n_line: number;
+  n_point: number;
+  area_ha: number;
+}
+
+export interface CorteMeta {
+  corte: string;
+  anio: string;
+  titulo: string;
+  capas: CapaMeta[];
+  stats: Record<string, StatsCapa>;
+}
+
+export interface Meta {
+  ciudad: string;
+  localidad: string;
+  crs_origen: string;
+  bounds: [[number, number], [number, number]];
+  cortes: CorteMeta[];
+  capas: { layer: string; nombre: string; color: string }[];
+  mapaBaseUrl?: string;
+}
+
+export type Posicion = [number, number];
+
+export interface PoligonoGeoJSON {
+  type: "Polygon";
+  coordinates: Posicion[][];
+}
+
+export interface MultiPoligonoGeoJSON {
+  type: "MultiPolygon";
+  coordinates: Posicion[][][];
+}
+
+export interface FeatureProperties {
+  layer: string;
+  tabla?: string;
+  num_id?: number;
+  etiqueta?: string;
+  angulo?: number;
+  altura?: number;
+}
+
+export interface Feature {
+  type: "Feature";
+  properties: FeatureProperties;
+  geometry: {
+    type: string;
+    coordinates: unknown;
+  };
+}
+
+export interface FeaturePoligono extends Feature {
+  geometry: PoligonoGeoJSON | MultiPoligonoGeoJSON;
+}
+
+export interface FeatureCollection {
+  type: "FeatureCollection";
+  features: Feature[];
+}
+
+export interface HillshadeMeta {
+  url: string;
+  bounds: [[number, number], [number, number]];
+  fuente: string;
+}

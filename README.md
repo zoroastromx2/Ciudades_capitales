@@ -1,59 +1,75 @@
-# SIHCA — Crecimiento urbano de Aguascalientes
+# SIHCA — Manzanas 3D de Aguascalientes
 
-Sitio estático (HTML + Leaflet) que muestra los 9 cortes históricos de Aguascalientes (1575–1993) con un fondo de relieve Copernicus y un mapa base OSM opcional. Se publica en GitHub Pages: https://zoroastromx2.github.io/Ciudades_capitales/
+Sitio web estático (Next.js + React + TypeScript + MapLibre GL JS + Three.js) que muestra los 9 cortes históricos de Aguascalientes (1575–1993) con las manzanas (`layer 012`) extruidas en 3D, fondo de relieve Copernicus y mapa base OSM opcional. Se publica en GitHub Pages: https://zoroastromx2.github.io/Ciudades_capitales/
 
-La especificación completa está en [`SPEC.md`](SPEC.md).
+La especificación de esta versión está en [`SPEC-manzanas-3d.md`](SPEC-manzanas-3d.md); el comportamiento histórico de la V1 en Leaflet se conserva como referencia en [`SPEC.md`](SPEC.md).
 
 ## Requisitos
 
-- Python 3.15 (probado en Windows; los comandos usan `python`).
-- Dependencias fijadas en [`requirements.txt`](requirements.txt):
-
-```powershell
-python -m pip install -r requirements.txt
-```
-
+- Node.js 22+ y npm (para `web/`).
+- Python 3.15 + dependencias de [`requirements.txt`](requirements.txt) (solo para regenerar datos y correr pruebas de datos).
 - Datos fuente (solo lectura, fuera del repo): carpeta `EXPORT_GEO` con `AGUASCA/01..09/parquet/`.
 - Para pruebas de navegador: Chrome o Edge instalado (si falta, esa prueba se omite).
 
 ## Configuración
 
-La ruta de los datos fuente no se escribe en el repo; usa la variable `SIHCA_SOURCE` o el argumento `--source`:
+La ruta de los datos fuente no está en el repo; usa `SIHCA_SOURCE` o `--source`:
 
 ```powershell
 $env:SIHCA_SOURCE = "E:\Disco D\IRIS 4.0\2026\SIHCA\EXPORT_GEO"
 ```
 
-Las ciudades configuradas viven en `CIUDADES` dentro de `scripts/build_data.py` (por ahora solo `AGUASCA`).
+La ruta pública del sitio se configura al construir con `NEXT_PUBLIC_BASE_PATH` (en GitHub Pages: `/Ciudades_capitales`; local: vacío).
 
 ## Comandos
 
 ```powershell
-# Generar datos históricos -> site\data (escritura atómica)
-python scripts\build_data.py --city AGUASCA --out site\data
+# Dependencias Python (datos/pruebas)
+python -m pip install -r requirements.txt
 
-# Generar hillshade local -> site\data\hillshade.webp y hillshade.js
-python scripts\build_context.py --out site\data --cache "%TEMP%\sihca_contexto"
+# Generar datos JSON en web\public\data (escritura atómica)
+python scripts\build_data.py --city AGUASCA --out web\public\data
 
-# Pruebas (las de fuente se omiten si no defines SIHCA_SOURCE)
+# Generar relieve local en web\public\data\hillshade.webp/.json
+python scripts\build_context.py --out web\public\data --cache "%TEMP%\sihca_contexto"
+
+# Frontend
+cd web
+npm ci                 # también copia el worker de MapLibre a public/
+npm run dev            # desarrollo en http://localhost:3000
+npm run build          # export estático -> web\out (también genera tipos)
+npm run typecheck
+npm run lint
+npm test               # Vitest de lógica pura TS
+
+# Desde la raíz, con web\out ya construido (lo requiere la prueba de navegador)
+cd ..
 python -m unittest discover -s tests -v
+```
 
-# Servir localmente (también se puede abrir site\index.html directo)
-python -m http.server 8000 --directory site
+Para construir la versión de GitHub Pages:
+
+```powershell
+$env:NEXT_PUBLIC_BASE_PATH = "/Ciudades_capitales"
+cd web; npm run build
 ```
 
 ## Despliegue
 
-Cada push a `main` ejecuta `.github/workflows/pages.yml`: valida sintaxis, corre las pruebas y publica la carpeta `site/` en GitHub Pages. Las acciones están fijadas por commit SHA.
+Cada push a `main` ejecuta `.github/workflows/pages.yml`: instala `web`, corre build/typecheck/lint/Vitest, ejecuta las pruebas Python (incluida la de navegador sobre `web/out`), reconstruye con `basePath=/Ciudades_capitales` y publica `web/out` en GitHub Pages. Las acciones están fijadas por SHA.
 
 ## Estructura
 
 ```text
-scripts/build_data.py      parquet -> site/data/meta.js y cortes/NN.js
-scripts/build_context.py   Copernicus DEM GLO-30 -> site/data/hillshade.webp/.js
-site/                      sitio estático listo para publicar (datos generados incluidos)
-tests/test_data.py         integridad y fidelidad de datos generados
-tests/test_browser.py      prueba de humo en Chrome headless (CDP)
-SPEC.md                    especificación funcional y técnica
-requirements.txt           dependencias fijadas
+scripts/build_data.py        parquet -> web/public/data/meta.json y cortes/NN.json
+scripts/build_context.py     Copernicus DEM GLO-30 -> web/public/data/hillshade.webp/.json
+web/                         app Next.js (App Router, export estático)
+  app/, components/, lib/    UI, mapa MapLibre + capa Three.js, lógica pura
+  public/data/               datos generados incluidos en el repo
+  scripts/copiar-worker.mjs  copia el worker de MapLibre a public/ (postinstall)
+tests/test_data.py           integridad y fidelidad de datos generados
+tests/test_browser.py        prueba de humo en Chrome headless (CDP)
+SPEC-manzanas-3d.md          especificación V2 (manzanas 3D)
+SPEC.md                      especificación histórica V1
+requirements.txt             dependencias Python fijadas
 ```

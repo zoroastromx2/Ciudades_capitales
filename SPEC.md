@@ -1,5 +1,7 @@
 # Spec: SIHCA — Crecimiento urbano de Aguascalientes (sitio estático) — V1
 
+> Nota: la V2 (`SPEC-manzanas-3d.md`) reemplazó el frontend Leaflet `site/` por una app Next.js + React + TypeScript + MapLibre + Three.js en `web/` con manzanas 3D y datos JSON en `web/public/data/`. Este documento queda como referencia histórica de la V1; los comandos y rutas de `site/` ya no existen.
+
 ## Objetivo
 
 Publicar una página web que muestre el crecimiento urbano de Aguascalientes a través de los 9 cortes históricos disponibles (1575 → 1993), sin backend ni servicio de datos vectoriales en el servidor.

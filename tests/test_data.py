@@ -5,8 +5,9 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SITE = ROOT / "site"
-DATA = SITE / "data"
+WEB = ROOT / "web"
+SITE = WEB / "out"
+DATA = WEB / "public" / "data"
 FUENTE_RAIZ = Path(os.environ["SIHCA_SOURCE"]) if os.environ.get("SIHCA_SOURCE") else None
 FUENTE = FUENTE_RAIZ / "AGUASCA" if FUENTE_RAIZ else None
 HAY_FUENTE = bool(FUENTE and FUENTE.is_dir())
@@ -25,17 +26,11 @@ TITULOS_ESPERADOS = [
 
 
 def cargar_meta():
-    texto = (DATA / "meta.js").read_text(encoding="utf-8")
-    prefijo = "window.SIHCA_META = "
-    assert texto.startswith(prefijo)
-    return json.loads(texto[len(prefijo):].strip().rstrip(";"))
+    return json.loads((DATA / "meta.json").read_text(encoding="utf-8"))
 
 
 def cargar_corte(corte):
-    texto = (DATA / "cortes" / f"{corte}.js").read_text(encoding="utf-8")
-    marca = f'window.SIHCA_CORTES["{corte}"] = '
-    i = texto.index(marca) + len(marca)
-    return json.loads(texto[i:].strip().rstrip(";"))
+    return json.loads((DATA / "cortes" / f"{corte}.json").read_text(encoding="utf-8"))
 
 
 def recorrer_coords(coords, fn):
@@ -54,13 +49,17 @@ class TestDatosGenerados(unittest.TestCase):
 
     def test_archivos_base(self):
         for rel in [
-            "index.html", "app.js", "style.css",
-            "vendor/leaflet/leaflet.js", "vendor/leaflet/leaflet.css",
-            "data/meta.js", "data/cortes/01.js", "data/cortes/09.js",
-            "data/hillshade.js", "data/hillshade.webp",
+            "package.json", "package-lock.json", "next.config.ts", "tsconfig.json",
+            "app/page.tsx", "app/layout.tsx", "app/globals.css",
+            "components/Mapa3D.tsx", "components/PanelCortes.tsx",
+            "lib/capa3d.ts", "lib/datos.ts", "lib/mercator.ts", "lib/prismas.ts", "lib/tipos.ts",
+            "public/maplibre-gl-worker.js",
         ]:
-            self.assertTrue((SITE / rel).is_file(), f"falta {rel}")
-        self.assertEqual(sorted(p.stem for p in (DATA / "cortes").glob("*.js")), [f"{i:02d}" for i in range(1, 10)])
+            self.assertTrue((WEB / rel).is_file(), f"falta web/{rel}")
+        for rel in ["data/meta.json", "data/cortes/01.json", "data/cortes/09.json", "data/hillshade.json", "data/hillshade.webp"]:
+            self.assertTrue((WEB / "public" / rel).is_file(), f"falta web/public/{rel}")
+        self.assertEqual(sorted(p.stem for p in (DATA / "cortes").glob("*.json")), [f"{i:02d}" for i in range(1, 10)])
+        self.assertFalse((ROOT / "site").exists(), "el frontend viejo site/ debe estar retirado")
 
     def test_meta_y_anios(self):
         self.assertEqual(self.meta["ciudad"], "Aguascalientes")
@@ -95,32 +94,29 @@ class TestDatosGenerados(unittest.TestCase):
                 recorrer_coords(f["geometry"]["coordinates"], revisar)
 
     def test_recursos_locales_y_contexto(self):
-        html = (SITE / "index.html").read_text(encoding="utf-8")
-        for ref in re.findall(r'(?:src|href)="([^"]+)"', html):
-            self.assertFalse(ref.startswith("/") or ref.startswith("//"), ref)
-            self.assertTrue((SITE / ref).is_file(), f"referencia rota en index.html: {ref}")
-        self.assertIn('src="data/hillshade.js"', html)
-        self.assertNotIn('src="data/actualidad.js"', html)
-        self.assertIn('id="chk-relieve"', html)
-        self.assertIn('id="chk-mapa-base"', html)
-        self.assertNotIn('id="chk-actualidad"', html)
-        self.assertNotIn('id="chk-satelite"', html)
-        tag = re.search(r'<input id="chk-mapa-base"[^>]*>', html)
-        self.assertIsNotNone(tag)
-        self.assertNotIn("checked", tag.group(0))
-        tag_rel = re.search(r'<input id="chk-relieve"[^>]*>', html)
-        self.assertIsNotNone(tag_rel)
-        self.assertIn("checked", tag_rel.group(0))
-        app = (SITE / "app.js").read_text(encoding="utf-8")
-        self.assertNotIn("arcgisonline", app)
-        self.assertNotIn("ACTUALIDAD", app)
-        self.assertIn("tile.openstreetmap.org", app)
-        self.assertIn("© OpenStreetMap", app)
-        self.assertFalse((DATA / "actualidad.js").exists())
+        pkg = json.loads((WEB / "package.json").read_text(encoding="utf-8"))
+        deps = {**pkg.get("dependencies", {}), **pkg.get("devDependencies", {})}
+        for dep in ("next", "react", "react-dom", "maplibre-gl", "three", "typescript"):
+            self.assertIn(dep, deps)
+        for script in ("postinstall", "build", "typecheck", "lint", "test"):
+            self.assertIn(script, pkg["scripts"])
+        config = (WEB / "next.config.ts").read_text(encoding="utf-8")
+        self.assertIn('output: "export"', config)
+        self.assertIn("NEXT_PUBLIC_BASE_PATH", config)
+        mapa = (WEB / "components" / "Mapa3D.tsx").read_text(encoding="utf-8")
+        self.assertIn("tile.openstreetmap.org", mapa)
+        self.assertIn("setWorkerUrl", mapa)
+        self.assertIn("CapaManzanas3D", mapa)
+        panel = (WEB / "components" / "PanelCortes.tsx").read_text(encoding="utf-8")
+        for ident in ('id="chk-relieve"', 'id="chk-mapa-base"', 'id="btn-3d"', 'id="slider-exageracion"', 'id="btn-play"'):
+            self.assertIn(ident, panel)
+        self.assertNotIn("chk-actualidad", panel)
+        self.assertNotIn("chk-satelite", panel)
+        self.assertTrue((WEB / "public" / "maplibre-gl-worker.js").is_file())
 
     def test_peso_sitio(self):
-        total = sum(p.stat().st_size for p in SITE.rglob("*") if p.is_file())
-        self.assertLess(total, 8 * 1024 * 1024, f"site pesa {total / 1048576:.2f} MB")
+        total = sum(p.stat().st_size for p in (WEB / "public").rglob("*") if p.is_file())
+        self.assertLess(total, 8 * 1024 * 1024, f"web/public pesa {total / 1048576:.2f} MB")
 
     def test_etiquetas_y_angulo_en_grados(self):
         fc01 = self.cortes["01"]
@@ -163,15 +159,12 @@ class TestDatosGenerados(unittest.TestCase):
             build_context.tile_dem([[10.1, -102.1], [10.2, -102.0]], 0.05)
 
     def test_fondo_relieve(self):
-        htxt = (DATA / "hillshade.js").read_text(encoding="utf-8")
-        hpref = "window.SIHCA_HILLSHADE = "
-        self.assertTrue(htxt.startswith(hpref))
-        hill = json.loads(htxt[len(hpref):].strip().rstrip(";"))
-        self.assertEqual(hill["url"], "data/hillshade.webp")
+        hill = json.loads((DATA / "hillshade.json").read_text(encoding="utf-8"))
+        self.assertEqual(hill["url"], "hillshade.webp")
         (lat_min, lon_min), (lat_max, lon_max) = hill["bounds"]
         self.assertTrue(21.6 < lat_min < lat_max < 22.2)
         self.assertTrue(-102.6 < lon_min < lon_max < -102.0)
-        self.assertGreater((SITE / hill["url"]).stat().st_size, 50_000)
+        self.assertGreater((DATA / hill["url"]).stat().st_size, 50_000)
 
     def test_simbolo_y_titulos_fuera_del_mapa(self):
         for corte_meta in self.meta["cortes"]:

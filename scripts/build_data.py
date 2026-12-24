@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Genera los datos estáticos (site/data/*.js) desde el export parquet de SIHCA."""
+"""Genera los datos estáticos JSON (web/public/data/*.json) desde el export parquet de SIHCA."""
 from __future__ import annotations
 
 import argparse
@@ -262,10 +262,10 @@ def consultar_corte(con: duckdb.DuckDBPyConnection, carpeta: Path, crs: str, cfg
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="Genera site/data desde el export parquet de SIHCA")
+    ap = argparse.ArgumentParser(description="Genera web/public/data JSON desde el export parquet de SIHCA")
     ap.add_argument("--source", type=Path, default=Path(DEFAULT_SOURCE) if DEFAULT_SOURCE else None)
     ap.add_argument("--city", default="AGUASCA")
-    ap.add_argument("--out", type=Path, default=Path("site/data"))
+    ap.add_argument("--out", type=Path, default=Path("web/public/data"))
     args = ap.parse_args()
     if args.source is None:
         raise SystemExit("Indica --source o define SIHCA_SOURCE con la carpeta EXPORT_GEO")
@@ -352,13 +352,8 @@ def main() -> None:
                     raise SystemExit(f"Metadatos inconsistentes para layer {c['layer']} en corte {corte}")
 
             fc = {"type": "FeatureCollection", "features": features}
-            contenido = (
-                "window.SIHCA_CORTES = window.SIHCA_CORTES || {};\n"
-                f'window.SIHCA_CORTES["{corte}"] = '
-                + json.dumps(fc, ensure_ascii=False, separators=(",", ":"))
-                + ";\n"
-            )
-            (tmp_cortes / f"{corte}.js").write_text(contenido, encoding="utf-8")
+            contenido = json.dumps(fc, ensure_ascii=False, separators=(",", ":")) + "\n"
+            (tmp_cortes / f"{corte}.json").write_text(contenido, encoding="utf-8")
 
             if not tiene_global[0]:
                 bounds_global = bounds[:]
@@ -378,21 +373,21 @@ def main() -> None:
             [round(bounds_global[1], 5), round(bounds_global[0], 5)],
             [round(bounds_global[3], 5), round(bounds_global[2], 5)],
         ]
-        (tmp_dir / "meta.js").write_text(
-            "window.SIHCA_META = " + json.dumps(meta, ensure_ascii=False, separators=(",", ":")) + ";\n",
+        (tmp_dir / "meta.json").write_text(
+            json.dumps(meta, ensure_ascii=False, separators=(",", ":")) + "\n",
             encoding="utf-8",
         )
 
-        # Publicar sólo cuando todo se generó: reemplazar cortes, quitar sobrantes y al final meta.js.
+        # Publicar sólo cuando todo se generó: reemplazar cortes, quitar sobrantes y al final meta.json.
         cortes_out.mkdir(parents=True, exist_ok=True)
-        nuevos = sorted(tmp_cortes.glob("*.js"))
+        nuevos = sorted(tmp_cortes.glob("*.json"))
         nombres = {p.name for p in nuevos}
         for p in nuevos:
             p.replace(cortes_out / p.name)
-        for viejo in cortes_out.glob("*.js"):
+        for viejo in cortes_out.glob("*.json"):
             if viejo.name not in nombres:
                 viejo.unlink()
-        (tmp_dir / "meta.js").replace(out_dir / "meta.js")
+        (tmp_dir / "meta.json").replace(out_dir / "meta.json")
 
     print(f"Total: {total_features} rasgos, {len(meta['cortes'])} cortes, bounds={meta['bounds']}")
 

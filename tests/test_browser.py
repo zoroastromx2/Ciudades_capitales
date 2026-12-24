@@ -1,9 +1,12 @@
+import functools
+import http.server
 import json
 import os
 import shutil
 import socket
 import subprocess
 import tempfile
+import threading
 import time
 import unittest
 import urllib.request
@@ -16,7 +19,8 @@ except ImportError:
     HAY_WEBSOCKET = False
 
 ROOT = Path(__file__).resolve().parents[1]
-SITE = ROOT / "site"
+WEB = ROOT / "web"
+SITE = WEB / "out"
 
 
 def encontrar_chrome():
@@ -36,25 +40,48 @@ def encontrar_chrome():
 CHROME = encontrar_chrome()
 
 
+class ServidorEstatico:
+    def __init__(self, directorio: Path):
+        s = socket.socket()
+        s.bind(("127.0.0.1", 0))
+        self.puerto = s.getsockname()[1]
+        s.close()
+
+        class Handler(http.server.SimpleHTTPRequestHandler):
+            def log_message(self, *_args):
+                pass
+
+        handler = functools.partial(Handler, directory=str(directorio))
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", self.puerto), handler)
+        self.hilo = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.hilo.start()
+
+    @property
+    def url(self):
+        return f"http://127.0.0.1:{self.puerto}/"
+
+    def cerrar(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+
 class SesionNavegador:
-    def __init__(self):
+    def __init__(self, url: str):
         self.perfil = tempfile.TemporaryDirectory(prefix="sihca-chrome-")
         s = socket.socket()
         s.bind(("127.0.0.1", 0))
         self.puerto = s.getsockname()[1]
         s.close()
-        url = (SITE / "index.html").resolve().as_uri()
         self.stderr_path = Path(self.perfil.name) / "chrome-stderr.log"
         with open(self.stderr_path, "wb") as errfile:
             self.proc = subprocess.Popen(
                 [
                     CHROME,
                     "--headless=new",
-                    "--disable-gpu",
                     "--no-sandbox",
                     "--disable-dev-shm-usage",
+                    "--enable-unsafe-swiftshader",
                     "--disable-extensions",
-                    "--disable-background-networking",
                     "--no-first-run",
                     "--no-default-browser-check",
                     "--hide-scrollbars",
@@ -140,6 +167,17 @@ class SesionNavegador:
             self.pump(0.15)
         raise AssertionError(f"Timeout esperando: {expr} (último={ultimo!r})")
 
+    def cambiar_valor(self, selector, valor):
+        self.eval(
+            f"""(() => {{
+              const el = document.querySelector({json.dumps(selector)});
+              const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+              setter.call(el, {json.dumps(str(valor))});
+              el.dispatchEvent(new Event('input', {{bubbles: true}}));
+              el.dispatchEvent(new Event('change', {{bubbles: true}}));
+            }})()"""
+        )
+
     def errores_js(self):
         salida = []
         for ev in self.events:
@@ -160,79 +198,77 @@ class SesionNavegador:
             self.proc.terminate()
             self.proc.wait(timeout=5)
         except Exception:
-            self.proc.kill()
+            try:
+                self.proc.kill()
+            except Exception:
+                pass
         self.perfil.cleanup()
 
 
 @unittest.skipUnless(HAY_WEBSOCKET and CHROME, "requiere Chrome y websocket-client")
 class TestNavegador(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        if not (SITE / "index.html").is_file():
+            raise unittest.SkipTest("falta web/out; ejecuta `npm run build` en web/")
+
     def setUp(self):
-        self.sesion = SesionNavegador()
+        self.servidor = ServidorEstatico(SITE)
+        try:
+            self.sesion = SesionNavegador(self.servidor.url)
+        except Exception:
+            self.servidor.cerrar()
+            raise
 
     def tearDown(self):
         try:
             self.sesion.cerrar()
         except Exception:
             pass
+        self.servidor.cerrar()
 
     def test_flujo_principal(self):
         s = self.sesion
-        s.esperar("document.getElementById('titulo-corte').textContent === 'Villa de la Asunción'")
-        s.esperar("document.querySelectorAll('.leaflet-image-layer').length === 1")
+        s.esperar("document.getElementById('titulo-corte')?.textContent === 'Villa de la Asunción'", timeout=12)
+        s.esperar("document.querySelectorAll('canvas.maplibregl-canvas').length === 1")
         self.assertEqual(s.eval("document.getElementById('anio').textContent"), "1575")
         self.assertTrue(s.eval("document.getElementById('chk-relieve').checked"))
         self.assertFalse(s.eval("document.getElementById('chk-mapa-base').checked"))
+        self.assertEqual(s.eval("document.getElementById('mapa').dataset.pitch"), "0.0")
+        self.assertEqual(s.eval("document.getElementById('btn-3d').textContent"), "3D")
 
         # Cambiar a 1993
-        s.eval("(() => { const el=document.getElementById('slider'); el.value='8'; el.dispatchEvent(new Event('input',{bubbles:true})); })()")
-        s.esperar("document.getElementById('anio').textContent === '1993'")
+        s.cambiar_valor("#slider", 8)
+        s.esperar("document.getElementById('anio').textContent === '1993'", timeout=10)
         self.assertEqual(s.eval("document.getElementById('titulo-corte').textContent"), "Ciudad de Aguascalientes")
         self.assertEqual(s.eval("document.getElementById('resumen-manzanas').textContent"), "4,933")
         self.assertFalse(s.eval("document.getElementById('estado').classList.contains('visible')"))
 
-        # Encender Calle: se crean etiquetas y la colisión oculta algunas
-        s.eval("""(() => {
-          const fila = [...document.querySelectorAll('#capas .capa')].find(l => l.querySelector('.capa-nombre').textContent === 'Calle');
-          fila.querySelector('input').click();
-        })()""")
-        s.esperar("document.querySelectorAll('#mapa .etiqueta-texto').length > 1000", timeout=10)
-        datos = s.eval("""(() => {
-          const sp = [...document.querySelectorAll('#mapa .etiqueta-texto')];
-          const vis = sp.filter(x => x.style.display !== 'none');
-          const street = vis.find(x => x.dataset.altura === '7' && x.textContent.startsWith('C.'));
-          return {total: sp.length, visibles: vis.length, ejemplo: street ? street.textContent : null};
-        })()""")
-        self.assertGreater(datos["visibles"], 50)
-        self.assertLess(datos["visibles"], datos["total"])
-        self.assertIsNotNone(datos["ejemplo"])
+        # Botón 3D inclina y regresa a cenital
+        s.eval("document.getElementById('btn-3d').click()")
+        s.esperar("parseFloat(document.getElementById('mapa').dataset.pitch) > 45", timeout=6)
+        self.assertEqual(s.eval("document.getElementById('btn-3d').textContent"), "2D")
+        s.eval("document.getElementById('btn-3d').click()")
+        s.esperar("document.getElementById('mapa').dataset.pitch === '0.0'", timeout=6)
+        self.assertEqual(s.eval("document.getElementById('btn-3d').textContent"), "3D")
 
-        # Tamaño de etiqueta: fijo al acercar, se encoge al alejar
-        tamaño = "(() => { const s=[...document.querySelectorAll('#mapa .etiqueta-texto')].find(x => x.style.display !== 'none' && x.dataset.altura === '7'); return s ? parseFloat(getComputedStyle(s).fontSize) : null; })()"
-        inicial = s.esperar(tamaño)
-        s.eval("document.querySelector('.leaflet-control-zoom-in').click()")
-        s.pump(0.8)
-        self.assertAlmostEqual(s.esperar(tamaño), inicial, places=2)
-        for _ in range(3):
-            s.eval("document.querySelector('.leaflet-control-zoom-out').click()")
-            s.pump(0.6)
-        s.pump(0.5)
-        alejado = s.eval(tamaño)
-        self.assertIsNotNone(alejado)
-        self.assertLess(alejado, inicial)
+        # Exageración vertical controla la geometría sin errores
+        s.cambiar_valor("#slider-exageracion", "2")
+        s.esperar("document.getElementById('valor-exageracion').textContent === '2.0×'")
+        s.cambiar_valor("#slider-exageracion", "1")
 
         # Mapa base bloqueado -> debe caer al relieve local con aviso visible
         s.eval("document.getElementById('chk-mapa-base').click()")
         s.esperar(
             "!document.getElementById('chk-mapa-base').checked && document.getElementById('chk-relieve').checked",
-            timeout=8,
+            timeout=10,
         )
         self.assertTrue(s.eval("document.getElementById('estado').classList.contains('visible')"))
         self.assertIn("mapa base", s.eval("document.getElementById('estado').textContent").lower())
-        self.assertEqual(s.eval("document.querySelectorAll('.leaflet-image-layer').length"), 1)
 
         # Reproducción: avanza un corte y pausa
-        s.eval("(() => { const el=document.getElementById('slider'); el.value='0'; el.dispatchEvent(new Event('input',{bubbles:true})); })()")
-        s.esperar("document.getElementById('anio').textContent === '1575'")
+        s.cambiar_valor("#slider", 0)
+        s.esperar("document.getElementById('anio').textContent === '1575'", timeout=8)
         s.eval("document.getElementById('btn-play').click()")
         s.esperar("document.getElementById('anio').textContent !== '1575'", timeout=8)
         self.assertIn("Pausar", s.eval("document.getElementById('btn-play').textContent"))
