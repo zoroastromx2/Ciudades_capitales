@@ -1,12 +1,12 @@
 export type LonLat = [number, number];
 
 export const RADIO_TIERRA_M = 6378137;
-export const ALTURA_POR_M2 = 0.03;
-export const ALTURA_MIN_M = 30;
-export const ALTURA_MAX_M = 450;
-export const EXAGERACION_MIN = 0.5;
-export const EXAGERACION_MAX = 3;
-export const EXAGERACION_DEFECTO = 1;
+export const ALTURA_POR_M2 = 0.02;
+export const ALTURA_MIN_M = 15;
+export const ALTURA_MAX_M = 300;
+export const EXAGERACION_MIN = 0.3;
+export const EXAGERACION_MAX = 1.5;
+export const EXAGERACION_DEFECTO = 0.6;
 export const METROS_POR_GRADO_LAT = 110540;
 export const METROS_POR_GRADO_LON_ECUADOR = 111320;
 

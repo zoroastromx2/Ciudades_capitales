@@ -253,9 +253,10 @@ class TestNavegador(unittest.TestCase):
         self.assertEqual(s.eval("document.getElementById('btn-3d').textContent"), "3D")
 
         # Exageración vertical controla la geometría sin errores
-        s.cambiar_valor("#slider-exageracion", "2")
-        s.esperar("document.getElementById('valor-exageracion').textContent === '2.0×'")
-        s.cambiar_valor("#slider-exageracion", "1")
+        self.assertEqual(s.eval("document.getElementById('valor-exageracion').textContent"), "0.6×")
+        s.cambiar_valor("#slider-exageracion", "1.2")
+        s.esperar("document.getElementById('valor-exageracion').textContent === '1.2×'")
+        s.cambiar_valor("#slider-exageracion", "0.6")
 
         # Mapa base bloqueado -> debe caer al relieve local con aviso visible
         s.eval("document.getElementById('chk-mapa-base').click()")

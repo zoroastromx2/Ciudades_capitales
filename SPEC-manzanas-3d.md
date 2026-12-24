@@ -43,7 +43,7 @@ El sitio actual (`SPEC.md`, carpeta `site/`) es HTML + JS vanilla + Leaflet 2D; 
 - **Manzanas 3D (`layer` `012`):**
   - Capa custom de MapLibre (`type: 'custom'`, `renderingMode: '3d'`) que comparte el canvas/WebGL context con un `WebGLRenderer` de Three.js (`{ canvas, context, antialias: true }`).
   - La cámara de Three.js toma la matriz de MapLibre en `render(gl, matrix)` (`camera.projectionMatrix.fromArray(matrix)`); escena con `AmbientLight` + `DirectionalLight`, `depthTest` activo y `map.triggerRepaint()` en `move`/`moveend`.
-  - Cada manzana se convierte de lon/lat a coordenadas Web Mercator y se extruye como prisma (tapa superior + paredes laterales, normales para iluminación) con **altura visual proporcional al área** de la manzana, acotada a un rango legible (`altura_m = clamp(area_m2 × 0.004, 6, 60) × exageración`), multiplicada por un control deslizante de **exageración vertical** en el panel (0.5×–3×, por defecto 1×). Es altura visual, no altura real de edificios. Las manzanas se agrupan en un solo `BufferGeometry` fusionado por corte para evitar miles de mallas.
+  - Cada manzana se convierte de lon/lat a coordenadas Web Mercator y se extruye como prisma (tapa superior + paredes laterales, normales para iluminación) con **altura visual proporcional al área** de la manzana, acotada a un rango legible (`altura_m = clamp(area_m2 × 0.02, 15, 300) × exageración`), multiplicada por un control deslizante de **exageración vertical** en el panel (0.3×–1.5×, por defecto 0.6×). Es altura visual, no altura real de edificios. Las manzanas se agrupan en un solo `BufferGeometry` fusionado por corte para evitar miles de mallas.
   - Colores por `capas.color` (misma paleta que la V1); tapa superior más clara que las paredes para leer el volumen; opacidad suficiente para distinguir el relieve/mapa base.
   - Al cambiar de corte: liberar geometrías/materiales anteriores (`dispose()`), reconstruir la geometría 3D y conservar la posición de cámara; no debe crecer la memoria GPU al recorrer los 9 cortes repetidamente.
   - Si WebGL no está disponible: mostrar mensaje claro y mantener al menos la vista 2D de respaldo o un aviso comprensible (sin pantalla en blanco).
@@ -52,14 +52,14 @@ El sitio actual (`SPEC.md`, carpeta `site/`) es HTML + JS vanilla + Leaflet 2D; 
 
 ### 4. Interfaz y paridad funcional
 
-- Panel lateral con: eyebrow `SIHCA · Aguascalientes`, **título histórico del corte** (`meta.cortes[].titulo`), año grande, slider 0..8, botones anterior/siguiente y reproducir/pausar (sin saltos: el siguiente paso espera a que termine la carga), tarjeta de manzanas (conteo y ha), botón **3D/2D**, control deslizante **Exageración 3D** (0.5×–3×), sección **Contexto** (Relieve/Mapa base) y pie con atribuciones. Sin lista de otras capas en V1.
+- Panel lateral con: eyebrow `SIHCA · Aguascalientes`, **título histórico del corte** (`meta.cortes[].titulo`), año grande, slider 0..8, botones anterior/siguiente y reproducir/pausar (sin saltos: el siguiente paso espera a que termine la carga), tarjeta de manzanas (conteo y ha), botón **3D/2D**, control deslizante **Exageración 3D** (0.3×–1.5×, por defecto 0.6×), sección **Contexto** (Relieve/Mapa base) y pie con atribuciones. Sin lista de otras capas en V1.
 - Al cambiar de corte se reemplaza la geometría 3D sin acumular; errores de carga muestran aviso y conservan el corte anterior.
 - Responsive básico (escritorio primero; en móvil panel inferior desplazable), controles nativos accesibles con foco visible y `aria-label`.
 - El botón de reproducir y el slider se comportan igual que en V1 (1.2 s por corte, pausa al llegar a 1993).
 
 ## Supuestos
 
-1. No existen alturas de construcción en la fuente: la extrusión es **visual, proporcional al área y ajustable con exageración vertical** (0.5×–3×); no representa altura real de edificios.
+1. No existen alturas de construcción en la fuente: la extrusión es **visual, proporcional al área y ajustable con exageración vertical** (0.3×–1.5×, por defecto 0.6×); no representa altura real de edificios.
 2. Se migra solo Aguascalientes (`AGUASCA`), los mismos 9 cortes y el mismo pipeline Python/DuckDB.
 3. V1 del nuevo sitio muestra **solo manzanas 3D + panel**; otras capas vectoriales y etiquetas se difieren a V2, aunque los JSON siguen incluyendo todos los rasgos.
 4. La migración **retira por completo** el frontend `site/` y su despliegue; no se mantiene una segunda versión publicada en paralelo.

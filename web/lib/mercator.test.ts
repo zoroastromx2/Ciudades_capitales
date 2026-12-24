@@ -40,12 +40,12 @@ describe("mercator", () => {
 
   it("acota la exageración y la altura proporcional al área", () => {
     expect(limitarExageracion(Number.NaN)).toBe(EXAGERACION_DEFECTO);
-    expect(limitarExageracion(0.1)).toBe(0.5);
-    expect(limitarExageracion(9)).toBe(3);
-    expect(alturaVisualManzana(100)).toBe(ALTURA_MIN_M);
-    expect(alturaVisualManzana(3000)).toBeCloseTo(90, 5);
-    expect(alturaVisualManzana(100000)).toBe(ALTURA_MAX_M);
-    expect(alturaVisualManzana(3000, 2)).toBeCloseTo(180, 5);
+    expect(limitarExageracion(0.1)).toBe(0.3);
+    expect(limitarExageracion(9)).toBe(1.5);
+    expect(alturaVisualManzana(100)).toBeCloseTo(ALTURA_MIN_M * EXAGERACION_DEFECTO, 5);
+    expect(alturaVisualManzana(3000, 1)).toBeCloseTo(60, 5);
+    expect(alturaVisualManzana(100000, 1)).toBe(ALTURA_MAX_M);
+    expect(alturaVisualManzana(3000, 1.5)).toBeCloseTo(90, 5);
   });
 
   it("escala metros a unidades Mercator de forma positiva y menor a 1", () => {

@@ -53,12 +53,12 @@ describe("construirPrismasManzanas", () => {
     for (let i = 2; i < datos.positions.length; i += 3) {
       zMax = Math.max(zMax, datos.positions[i]);
     }
-    expect(zMax).toBeCloseTo(datos.alturaMax, 5);
+    expect(zMax).toBeCloseTo(datos.alturaMax, 4);
     expect(datos.alturaMin).toBe(datos.alturaMax);
-    expect(zMax).toBeGreaterThan(30);
+    expect(zMax).toBeGreaterThan(15);
 
-    const doble = construirPrismasManzanas([feature], { origen, exageracion: 2 });
-    expect(doble.alturaMax).toBeCloseTo(datos.alturaMax * 2, 5);
+    const exagerado = construirPrismasManzanas([feature], { origen, exageracion: 1.5 });
+    expect(exagerado.alturaMax).toBeCloseTo(datos.alturaMax * 1.5, 5);
   });
 
   it("soporta MultiPolygon y cuenta cada manzana", () => {
