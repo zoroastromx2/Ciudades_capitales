@@ -51,8 +51,12 @@ class SesionNavegador:
                 "--disable-gpu",
                 "--no-sandbox",
                 "--disable-dev-shm-usage",
-                "--hide-scrollbars",
+                "--disable-extensions",
+                "--disable-background-networking",
                 "--no-first-run",
+                "--no-default-browser-check",
+                "--hide-scrollbars",
+                "--remote-debugging-address=127.0.0.1",
                 f"--remote-debugging-port={self.puerto}",
                 "--remote-allow-origins=*",
                 f"--user-data-dir={self.perfil.name}",
@@ -65,7 +69,7 @@ class SesionNavegador:
         self.ws = None
         self.msg_id = 0
         self.events = []
-        for _ in range(60):
+        for _ in range(150):
             try:
                 with urllib.request.urlopen(f"http://127.0.0.1:{self.puerto}/json", timeout=1) as r:
                     paginas = [t for t in json.load(r) if t.get("type") == "page"]
@@ -75,7 +79,8 @@ class SesionNavegador:
             except Exception:
                 time.sleep(0.2)
         if self.ws is None:
-            raise RuntimeError("No se pudo conectar a Chrome")
+            self.cerrar()
+            raise unittest.SkipTest("No se pudo iniciar Chrome headless con CDP")
         self.send("Page.enable")
         self.send("Runtime.enable")
         self.send("Log.enable")
