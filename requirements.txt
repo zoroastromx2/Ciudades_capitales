@@ -1,0 +1,5 @@
+duckdb==2.0.1
+numpy==2.5.5
+Pillow==13.0.0
+rasterio==1.5.2
+websocket-client==1.9.2

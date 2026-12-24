@@ -4,14 +4,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import tempfile
 from pathlib import Path
 
 import duckdb
-import pyarrow.parquet as pq
 
-DEFAULT_SOURCE = Path(r"E:\Disco D\IRIS 4.0\2026\SIHCA\EXPORT_GEO")
+DEFAULT_SOURCE = os.environ.get("SIHCA_SOURCE")
 
 # Gráfico decorativo (cerro/cruz) repetido en layer 012 en todos los cortes de cada ciudad:
 # 2 arcos (tabla A) + 13 polilíneas de 2 vértices (tabla P) alrededor del título del mapa.
@@ -63,11 +63,17 @@ def construir_titulo(lineas: list[tuple[float, str]]) -> str:
     return " ".join(palabras)
 
 
-def detectar_crs(parquet_path: Path) -> str:
-    meta = pq.read_metadata(parquet_path).metadata or {}
-    raw = meta.get(b"geo")
-    if not raw:
+def detectar_crs(con: duckdb.DuckDBPyConnection, parquet_path: Path) -> str:
+    filas = con.execute(
+        "SELECT value FROM parquet_kv_metadata(?) WHERE key = 'geo'", [str(parquet_path)]
+    ).fetchall()
+    if not filas or filas[0][0] is None:
         raise ValueError(f"Sin metadata geo/CRS en {parquet_path}")
+    raw = filas[0][0]
+    if isinstance(raw, memoryview):
+        raw = bytes(raw)
+    if isinstance(raw, bytes):
+        raw = raw.decode("utf-8")
     geo = json.loads(raw)
     crs = geo["columns"]["geometry"]["crs"]
     code = crs.get("id", {}).get("code") or crs.get("base_crs", {}).get("id", {}).get("code")
@@ -257,10 +263,12 @@ def consultar_corte(con: duckdb.DuckDBPyConnection, carpeta: Path, crs: str, cfg
 
 def main() -> None:
     ap = argparse.ArgumentParser(description="Genera site/data desde el export parquet de SIHCA")
-    ap.add_argument("--source", type=Path, default=DEFAULT_SOURCE)
+    ap.add_argument("--source", type=Path, default=Path(DEFAULT_SOURCE) if DEFAULT_SOURCE else None)
     ap.add_argument("--city", default="AGUASCA")
     ap.add_argument("--out", type=Path, default=Path("site/data"))
     args = ap.parse_args()
+    if args.source is None:
+        raise SystemExit("Indica --source o define SIHCA_SOURCE con la carpeta EXPORT_GEO")
 
     cfg = CIUDADES.get(args.city)
     if not cfg:
@@ -279,14 +287,14 @@ def main() -> None:
     con = duckdb.connect()
     con.execute("LOAD spatial; SET geometry_always_xy = true;")
 
-    crs = detectar_crs(cortes_dirs[0] / "parquet" / "poligonos.parquet")
+    crs = detectar_crs(con, cortes_dirs[0] / "parquet" / "poligonos.parquet")
     if not re.fullmatch(r"EPSG:\d+", crs):
         raise SystemExit(f"CRS inesperado: {crs}")
     for carpeta in cortes_dirs:
         for tabla in ("poligonos", "polilineas", "lineas", "arcos", "rasgos", "textos", "bloques_texto"):
             ruta = carpeta / "parquet" / f"{tabla}.parquet"
             if ruta.exists():
-                crs_tabla = detectar_crs(ruta)
+                crs_tabla = detectar_crs(con, ruta)
                 if crs_tabla != crs:
                     raise SystemExit(f"CRS inconsistente en {ruta}: {crs_tabla} != {crs}")
 

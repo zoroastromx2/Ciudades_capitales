@@ -7,8 +7,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SITE = ROOT / "site"
 DATA = SITE / "data"
-FUENTE_RAIZ = Path(os.environ.get("SIHCA_SOURCE", r"E:\Disco D\IRIS 4.0\2026\SIHCA\EXPORT_GEO"))
-FUENTE = FUENTE_RAIZ / "AGUASCA"
+FUENTE_RAIZ = Path(os.environ["SIHCA_SOURCE"]) if os.environ.get("SIHCA_SOURCE") else None
+FUENTE = FUENTE_RAIZ / "AGUASCA" if FUENTE_RAIZ else None
+HAY_FUENTE = bool(FUENTE and FUENTE.is_dir())
 ANIOS_ESPERADOS = ["1575", "1625", "1750", "1857", "1900", "1927", "1948", "1970", "1993"]
 TITULOS_ESPERADOS = [
     "Villa de la Asunción",
@@ -181,7 +182,7 @@ class TestDatosGenerados(unittest.TestCase):
                     f"quedó un texto de título en el mapa del corte {corte_meta['corte']}",
                 )
 
-    @unittest.skipUnless(FUENTE.is_dir(), f"no está la fuente {FUENTE}")
+    @unittest.skipUnless(HAY_FUENTE, "define SIHCA_SOURCE con la carpeta EXPORT_GEO")
     def test_coordenadas_coinciden_con_fuente(self):
         import duckdb
 
@@ -214,7 +215,7 @@ class TestDatosGenerados(unittest.TestCase):
                 f"coordenadas distintas para num_id={f['properties']['num_id']}",
             )
 
-    @unittest.skipUnless(FUENTE.is_dir(), f"no está la fuente {FUENTE}")
+    @unittest.skipUnless(HAY_FUENTE, "define SIHCA_SOURCE con la carpeta EXPORT_GEO")
     def test_fidelidad_contra_fuente(self):
         import sys
         import duckdb
@@ -224,7 +225,7 @@ class TestDatosGenerados(unittest.TestCase):
 
         con = duckdb.connect()
         con.execute("LOAD spatial;")
-        for i, corte_meta in enumerate(self.meta["cortes"]):
+        for corte_meta in self.meta["cortes"]:
             corte = corte_meta["corte"]
             d = (FUENTE / corte / "parquet").as_posix()
             fc = self.cortes[corte]
