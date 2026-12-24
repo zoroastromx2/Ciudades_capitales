@@ -14,8 +14,7 @@ export interface OpcionesPrismas {
   origen: LonLat;
   exageracion: number;
   elevacionBase?: (lon: number, lat: number) => number;
-  colorTapa?: string;
-  colorPared?: string;
+  color?: string;
 }
 
 export interface DatosPrisma {
@@ -57,8 +56,7 @@ export function construirPrismasManzanas(
   const origen = opciones.origen;
   const exageracion = limitarExageracion(opciones.exageracion);
   const altura = alturaVisualManzana(exageracion);
-  const colorTapa = new Color(opciones.colorTapa ?? "#e09a73");
-  const colorPared = new Color(opciones.colorPared ?? "#b55c37");
+  const colorManzana = new Color(opciones.color ?? "#737373");
 
   const positions: number[] = [];
   const normals: number[] = [];
@@ -101,7 +99,7 @@ export function construirPrismasManzanas(
           const [x, y] = locales[idx];
           positions.push(x, y, tapaZ);
           normals.push(0, 0, 1);
-          colors.push(colorTapa.r, colorTapa.g, colorTapa.b);
+          colors.push(colorManzana.r, colorManzana.g, colorManzana.b);
         }
       }
 
@@ -120,7 +118,7 @@ export function construirPrismasManzanas(
           const agregarVertice = (x: number, y: number, z: number) => {
             positions.push(x, y, z);
             normals.push(nx, ny, 0);
-            colors.push(colorPared.r, colorPared.g, colorPared.b);
+            colors.push(colorManzana.r, colorManzana.g, colorManzana.b);
           };
           agregarVertice(x1, y1, base);
           agregarVertice(x2, y2, base);

@@ -48,6 +48,11 @@ describe("construirPrismasManzanas", () => {
     expect(datos.positions.length).toBe(datos.colors.length);
     expect(datos.positions.length % 9).toBe(0);
     expect(Array.from(datos.positions).every(Number.isFinite)).toBe(true);
+    for (let i = 0; i < datos.colors.length; i += 3) {
+      expect(datos.colors[i]).toBeCloseTo(datos.colors[0], 6);
+      expect(datos.colors[i + 1]).toBeCloseTo(datos.colors[0], 6);
+      expect(datos.colors[i + 2]).toBeCloseTo(datos.colors[0], 6);
+    }
 
     let zMax = 0;
     for (let i = 2; i < datos.positions.length; i += 3) {
