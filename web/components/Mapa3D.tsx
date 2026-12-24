@@ -241,7 +241,7 @@ export default function Mapa3D({
     if (!listoRef.current || !capa || !contenedor) return;
     const activo = !!relieve && !!terreno && !mostrarMapaBase && factorRelieve > 0;
     const variante = activo
-      ? relieve?.variantes.find((v) => v.url && Math.abs(v.factor - factorRelieve) < 1e-6)
+      ? relieve?.variantes?.find((v) => v.url && Math.abs(v.factor - factorRelieve) < 1e-6)
       : undefined;
     const url = variante?.url ? rutaPublica(`data/${variante.url}`) : null;
     capa.setTexturaTerreno(url);

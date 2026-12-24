@@ -6,8 +6,38 @@ export function rutaPublica(ruta: string): string {
   return `${BASE_PATH}/${ruta.replace(/^\/+/, "")}`;
 }
 
+function esObjeto(valor: unknown): valor is Record<string, unknown> {
+  return typeof valor === "object" && valor !== null;
+}
+
+export function esHillshadeMeta(valor: unknown): valor is HillshadeMeta {
+  return (
+    esObjeto(valor) &&
+    Array.isArray(valor.bounds) &&
+    Array.isArray(valor.variantes) &&
+    valor.variantes.every(
+      (v) =>
+        esObjeto(v) &&
+        typeof v.factor === "number" &&
+        (v.url === null || typeof v.url === "string"),
+    )
+  );
+}
+
+export function esTerrenoDem(valor: unknown): valor is TerrenoDem {
+  return (
+    esObjeto(valor) &&
+    Array.isArray(valor.bounds) &&
+    Array.isArray(valor.elevaciones) &&
+    typeof valor.ancho === "number" &&
+    typeof valor.alto === "number" &&
+    typeof valor.elevacionBase === "number"
+  );
+}
+
 async function pedirJson<T>(ruta: string, signal?: AbortSignal): Promise<T> {
-  const respuesta = await fetch(rutaPublica(ruta), { signal, cache: "force-cache" });
+  // no-cache: revalida con ETag para no reutilizar JSON de un deploy anterior.
+  const respuesta = await fetch(rutaPublica(ruta), { signal, cache: "no-cache" });
   if (!respuesta.ok) {
     throw new Error(`HTTP ${respuesta.status} al cargar ${ruta}`);
   }
@@ -24,7 +54,8 @@ export function cargarCorte(corte: string, signal?: AbortSignal): Promise<Featur
 
 export async function cargarHillshade(signal?: AbortSignal): Promise<HillshadeMeta | null> {
   try {
-    return await pedirJson<HillshadeMeta>("data/hillshade.json", signal);
+    const datos = await pedirJson<unknown>("data/hillshade.json", signal);
+    return esHillshadeMeta(datos) ? datos : null;
   } catch {
     return null;
   }
@@ -32,7 +63,8 @@ export async function cargarHillshade(signal?: AbortSignal): Promise<HillshadeMe
 
 export async function cargarTerreno(signal?: AbortSignal): Promise<TerrenoDem | null> {
   try {
-    return await pedirJson<TerrenoDem>("data/terreno.json", signal);
+    const datos = await pedirJson<unknown>("data/terreno.json", signal);
+    return esTerrenoDem(datos) ? datos : null;
   } catch {
     return null;
   }
