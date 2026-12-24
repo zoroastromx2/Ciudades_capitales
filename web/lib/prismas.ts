@@ -1,7 +1,5 @@
 import { Color, ShapeUtils, Vector2 } from "three";
 import {
-  ALTURA_MAX_M,
-  ALTURA_MIN_M,
   aMetrosLocales,
   alturaVisualManzana,
   limitarExageracion,
@@ -78,14 +76,11 @@ export function construirPrismasManzanas(
         const [x2, y2] = locales[(i + 1) % locales.length];
         dobleArea += x1 * y2 - x2 * y1;
       }
-      const area = Math.abs(dobleArea) / 2;
-      if (area <= 0) continue;
-      const altura = alturaVisualManzana(area, exageracion);
-      const proporcion = (altura / exageracion - ALTURA_MIN_M) / (ALTURA_MAX_M - ALTURA_MIN_M);
-      const factor = 0.8 + 0.2 * Math.min(1, Math.max(0, proporcion));
+      if (dobleArea === 0) continue;
+      const altura = alturaVisualManzana(exageracion);
 
-      const tapa = colorTapa.clone().multiplyScalar(factor);
-      const pared = colorPared.clone().multiplyScalar(factor);
+      const tapa = colorTapa;
+      const pared = colorPared;
 
       const vectores = locales.map(([x, y]) => new Vector2(x, y));
       const caras = ShapeUtils.triangulateShape(vectores, []);

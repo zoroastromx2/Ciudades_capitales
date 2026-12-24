@@ -1,9 +1,7 @@
 export type LonLat = [number, number];
 
 export const RADIO_TIERRA_M = 6378137;
-export const ALTURA_POR_M2 = 0.02;
-export const ALTURA_MIN_M = 15;
-export const ALTURA_MAX_M = 300;
+export const ALTURA_UNIFORME_M = 150;
 export const EXAGERACION_MIN = 0.3;
 export const EXAGERACION_MAX = 1.5;
 export const EXAGERACION_DEFECTO = 0.6;
@@ -26,10 +24,8 @@ export function limitarExageracion(valor: number): number {
   return Math.min(EXAGERACION_MAX, Math.max(EXAGERACION_MIN, valor));
 }
 
-export function alturaVisualManzana(areaM2: number, exageracion = EXAGERACION_DEFECTO): number {
-  const area = Number.isFinite(areaM2) && areaM2 > 0 ? areaM2 : 0;
-  const base = Math.min(ALTURA_MAX_M, Math.max(ALTURA_MIN_M, area * ALTURA_POR_M2));
-  return base * limitarExageracion(exageracion);
+export function alturaVisualManzana(exageracion = EXAGERACION_DEFECTO): number {
+  return ALTURA_UNIFORME_M * limitarExageracion(exageracion);
 }
 
 export function aMetrosLocales(

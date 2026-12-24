@@ -39,7 +39,7 @@ describe("construirPrismasManzanas", () => {
     expect(datos.alturaMax).toBe(0);
   });
 
-  it("construye tapas y paredes con altura proporcional y exageración", () => {
+  it("construye tapas y paredes con altura uniforme y exageración", () => {
     const feature = cuadrado(0.001, 0.001);
     const datos = construirPrismasManzanas([feature], { origen, exageracion: 1 });
     expect(datos.cantidadManzanas).toBe(1);
@@ -76,7 +76,13 @@ describe("construirPrismasManzanas", () => {
     };
     const datos = construirPrismasManzanas([multi], { origen, exageracion: 1 });
     expect(datos.cantidadManzanas).toBe(2);
-    expect(datos.alturaMin).toBeLessThanOrEqual(datos.alturaMax);
+    expect(datos.alturaMin).toBe(datos.alturaMax);
+
+    const chica = cuadrado(0.0005, 0.0005);
+    const grande = cuadrado(0.003, 0.003);
+    const mixto = construirPrismasManzanas([chica, grande], { origen, exageracion: 1 });
+    expect(mixto.cantidadManzanas).toBe(2);
+    expect(mixto.alturaMin).toBe(mixto.alturaMax);
   });
 
   it("no produce NaN con un feature collection vacío", () => {

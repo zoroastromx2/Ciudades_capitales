@@ -43,7 +43,7 @@ El sitio actual (`SPEC.md`, carpeta `site/`) es HTML + JS vanilla + Leaflet 2D; 
 - **Manzanas 3D (`layer` `012`):**
   - Capa custom de MapLibre (`type: 'custom'`, `renderingMode: '3d'`) que comparte el canvas/WebGL context con un `WebGLRenderer` de Three.js (`{ canvas, context, antialias: true }`).
   - La cámara de Three.js toma la matriz de MapLibre en `render(gl, matrix)` (`camera.projectionMatrix.fromArray(matrix)`); escena con `AmbientLight` + `DirectionalLight`, `depthTest` activo y `map.triggerRepaint()` en `move`/`moveend`.
-  - Cada manzana se convierte de lon/lat a coordenadas Web Mercator y se extruye como prisma (tapa superior + paredes laterales, normales para iluminación) con **altura visual proporcional al área** de la manzana, acotada a un rango legible (`altura_m = clamp(area_m2 × 0.02, 15, 300) × exageración`), multiplicada por un control deslizante de **exageración vertical** en el panel (0.3×–1.5×, por defecto 0.6×). Es altura visual, no altura real de edificios. Las manzanas se agrupan en un solo `BufferGeometry` fusionado por corte para evitar miles de mallas.
+  - Cada manzana se convierte de lon/lat a coordenadas Web Mercator y se extruye como prisma (tapa superior + paredes laterales, normales para iluminación) con **la misma altura visual para todas las manzanas** (`altura_m = 150 × exageración`), multiplicada por un control deslizante de **exageración vertical** en el panel (0.3×–1.5×, por defecto 0.6×). Es altura visual, no altura real de edificios. Las manzanas se agrupan en un solo `BufferGeometry` fusionado por corte para evitar miles de mallas.
   - Colores por `capas.color` (misma paleta que la V1); tapa superior más clara que las paredes para leer el volumen; opacidad suficiente para distinguir el relieve/mapa base.
   - Al cambiar de corte: liberar geometrías/materiales anteriores (`dispose()`), reconstruir la geometría 3D y conservar la posición de cámara; no debe crecer la memoria GPU al recorrer los 9 cortes repetidamente.
   - Si WebGL no está disponible: mostrar mensaje claro y mantener al menos la vista 2D de respaldo o un aviso comprensible (sin pantalla en blanco).
@@ -59,7 +59,7 @@ El sitio actual (`SPEC.md`, carpeta `site/`) es HTML + JS vanilla + Leaflet 2D; 
 
 ## Supuestos
 
-1. No existen alturas de construcción en la fuente: la extrusión es **visual, proporcional al área y ajustable con exageración vertical** (0.3×–1.5×, por defecto 0.6×); no representa altura real de edificios.
+1. No existen alturas de construcción en la fuente: la extrusión es **visual, con la misma altura para todas las manzanas y ajustable con exageración vertical** (0.3×–1.5×, por defecto 0.6×); no representa altura real de edificios.
 2. Se migra solo Aguascalientes (`AGUASCA`), los mismos 9 cortes y el mismo pipeline Python/DuckDB.
 3. V1 del nuevo sitio muestra **solo manzanas 3D + panel**; otras capas vectoriales y etiquetas se difieren a V2, aunque los JSON siguen incluyendo todos los rasgos.
 4. La migración **retira por completo** el frontend `site/` y su despliegue; no se mantiene una segunda versión publicada en paralelo.
@@ -150,7 +150,7 @@ const capa3d: maplibregl.CustomLayerInterface = {
 ## Testing Strategy
 
 - **Datos (`tests/test_data.py`):** actualizar para leer `web/public/data/*.json`; conservar fidelidad de conteos/áreas/coordenadas contra la fuente, títulos, validación de ciudad/tile DEM, peso y sin referencias a la carpeta vieja `site/`.
-- **Lógica TS (`npm test`):** Vitest sobre funciones puras: proyección lon/lat→Mercator, área/altura proporcional con límites y exageración, y construcción de prismas (vértices, tapas, paredes, rango de alturas).
+- **Lógica TS (`npm test`):** Vitest sobre funciones puras: proyección lon/lat→Mercator, altura uniforme con exageración y límites, y construcción de prismas (vértices, tapas, paredes, misma altura para todas las manzanas).
 - **Navegador (`tests/test_browser.py`):** servir `web/out` por HTTP local y con Chrome headless verificar: carga inicial 1575 en vista cenital, botón 3D inclina y regresa, cambio a 1993, canvas WebGL con capa 3D activa (sin errores JS/WebGL en consola), control de exageración, cambio de contexto con tiles OSM bloqueados → respaldo a Relieve, reproducción/pausa y título/año.
 - **CI (`.github/workflows/pages.yml`):** `npm ci`, `npm run typecheck`, `npm run lint`, `npm test`, `npm run build`, `python -m unittest` y prueba de navegador antes de subir `web/out`; acciones fijadas por SHA.
 - **Rendimiento manual:** medir cambio de corte 01→09 en escritorio; sin crecimiento de memoria GPU tras recorrer los 9 cortes 3 veces (revisar `renderer.info.memory` o perfil de memoria).
@@ -183,4 +183,4 @@ const capa3d: maplibregl.CustomLayerInterface = {
 
 ## Open Questions
 
-Resueltas en revisión: altura proporcional al área con control de exageración vertical; V1 solo manzanas 3D + panel; retirar por completo `site/`; vista cenital inicial con botón “3D” para inclinar.
+Resueltas en revisión: altura uniforme para todas las manzanas con control de exageración vertical; V1 solo manzanas 3D + panel; retirar por completo `site/`; vista cenital inicial con botón “3D” para inclinar.
