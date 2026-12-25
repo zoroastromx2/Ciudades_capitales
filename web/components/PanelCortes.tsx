@@ -10,6 +10,7 @@ interface Props {
   meta: Meta;
   corteMeta: CorteMeta;
   idx: number;
+  indiceSlider: number;
   cargando: boolean;
   reproduciendo: boolean;
   vista3D: boolean;
@@ -37,6 +38,7 @@ export default function PanelCortes({
   meta,
   corteMeta,
   idx,
+  indiceSlider,
   cargando,
   reproduciendo,
   vista3D,
@@ -90,7 +92,7 @@ export default function PanelCortes({
           min={0}
           max={meta.cortes.length - 1}
           step={1}
-          value={idx}
+          value={indiceSlider}
           onChange={(e) => onCambiarCorte(Number(e.target.value))}
           aria-label="Corte histórico"
         />
@@ -104,8 +106,8 @@ export default function PanelCortes({
             type="button"
             aria-label="Corte anterior"
             title="Corte anterior"
-            disabled={idx === 0}
-            onClick={() => onCambiarCorte(idx - 1)}
+            disabled={indiceSlider === 0}
+            onClick={() => onCambiarCorte(indiceSlider - 1)}
           >
             ‹
           </button>
@@ -123,8 +125,8 @@ export default function PanelCortes({
             type="button"
             aria-label="Corte siguiente"
             title="Corte siguiente"
-            disabled={idx === meta.cortes.length - 1}
-            onClick={() => onCambiarCorte(idx + 1)}
+            disabled={indiceSlider === meta.cortes.length - 1}
+            onClick={() => onCambiarCorte(indiceSlider + 1)}
           >
             ›
           </button>

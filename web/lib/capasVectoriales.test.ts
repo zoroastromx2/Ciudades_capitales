@@ -71,8 +71,9 @@ describe("construirCapasVectoriales", () => {
     expect(zRelleno).toBe(10 + DESPLAZAMIENTO_LLENADO_M);
     const zLinea = datos.lineas!.positions[2];
     expect(zLinea).toBe(10 + DESPLAZAMIENTO_LINEA_M);
-    // Un polígono cuadrado: 2 triángulos (relleno) y 4 bordes (líneas)
-    expect(datos.rellenos!.positions.length).toBe(6 * 3);
+    // Un polígono cuadrado subdividido para seguir el relieve, y 4 bordes (líneas)
+    expect(datos.rellenos!.positions.length).toBeGreaterThan(6 * 3);
+    expect(datos.rellenos!.positions.length % 9).toBe(0);
     expect(datos.lineas!.positions.length).toBe(4 * 2 * 3);
     const color = new Color("#63a4c9");
     expect(datos.rellenos!.colors[0]).toBeCloseTo(color.r, 6);
@@ -111,6 +112,20 @@ describe("construirCapasVectoriales", () => {
     }
     expect(zs.size).toBeGreaterThan(1);
     expect(Math.min(...zs)).toBeGreaterThanOrEqual(DESPLAZAMIENTO_LLENADO_M - 1e-3);
+  });
+
+  it("subdivide polígonos grandes para seguir el relieve también por dentro", () => {
+    const grande = poligono("100", 0.01);
+    const datos = construirCapasVectoriales([grande], {
+      origen,
+      capasVisibles: new Set(["100"]),
+      capasPorLayer: capas,
+      elevacion: (lon) => (lon - origen[0]) * 100000,
+    });
+    expect(datos.rellenos).not.toBeNull();
+    // Un cuadrado de 2 triángulos daría 18 números; subdividido tiene muchos más.
+    expect(datos.rellenos!.positions.length).toBeGreaterThan(6 * 3);
+    expect(datos.rellenos!.positions.length % 9).toBe(0);
   });
 
   it("devuelve origen Mercator y escala aunque no haya geometrías", () => {

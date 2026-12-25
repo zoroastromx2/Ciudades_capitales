@@ -36,6 +36,8 @@ export class CapaManzanas3D implements CustomLayerInterface {
   private materialLineas?: THREE.LineBasicMaterial;
   private geometriaLineas?: THREE.BufferGeometry;
   alRenderizar?: (info: InfoCuadroEtiquetas) => void;
+  alFallarTextura?: (url: string) => void;
+  alCargarTextura?: () => void;
   private texturaTerreno?: THREE.Texture;
   private texturaUrl?: string | null;
   private texturaToken = 0;
@@ -174,6 +176,8 @@ export class CapaManzanas3D implements CustomLayerInterface {
     this.materialRellenos = undefined;
     this.materialLineas = undefined;
     this.alRenderizar = undefined;
+    this.alFallarTextura = undefined;
+    this.alCargarTextura = undefined;
     this.origenMercator = undefined;
   }
 
@@ -265,8 +269,9 @@ export class CapaManzanas3D implements CustomLayerInterface {
       this.aplicarTexturaTerreno(null);
       return;
     }
+    const destino = url;
     new THREE.TextureLoader().load(
-      url,
+      destino,
       (textura) => {
         if (token !== this.texturaToken) {
           textura.dispose();
@@ -274,10 +279,14 @@ export class CapaManzanas3D implements CustomLayerInterface {
         }
         textura.colorSpace = THREE.SRGBColorSpace;
         this.aplicarTexturaTerreno(textura);
+        this.alCargarTextura?.();
       },
       undefined,
       () => {
-        if (token === this.texturaToken) this.texturaUrl = undefined;
+        if (token !== this.texturaToken) return;
+        this.texturaUrl = undefined;
+        if (!this.texturaTerreno) this.setTerrenoVisible(false, this.factorTerreno);
+        this.alFallarTextura?.(destino);
       },
     );
   }

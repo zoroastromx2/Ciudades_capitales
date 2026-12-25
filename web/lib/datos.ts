@@ -44,12 +44,63 @@ async function pedirJson<T>(ruta: string, signal?: AbortSignal): Promise<T> {
   return (await respuesta.json()) as T;
 }
 
-export function cargarMeta(signal?: AbortSignal): Promise<Meta> {
-  return pedirJson<Meta>("data/meta.json", signal);
+function esCorteMeta(valor: unknown): boolean {
+  return (
+    esObjeto(valor) &&
+    typeof valor.corte === "string" &&
+    typeof valor.anio === "string" &&
+    Array.isArray(valor.capas) &&
+    valor.capas.every(
+      (c) =>
+        esObjeto(c) &&
+        typeof c.layer === "string" &&
+        typeof c.nombre === "string" &&
+        typeof c.color === "string",
+    ) &&
+    esObjeto(valor.stats)
+  );
 }
 
-export function cargarCorte(corte: string, signal?: AbortSignal): Promise<FeatureCollection> {
-  return pedirJson<FeatureCollection>(`data/cortes/${corte}.json`, signal);
+export function esMeta(valor: unknown): valor is Meta {
+  return (
+    esObjeto(valor) &&
+    typeof valor.ciudad === "string" &&
+    typeof valor.localidad === "string" &&
+    Array.isArray(valor.bounds) &&
+    valor.bounds.length === 2 &&
+    Array.isArray(valor.cortes) &&
+    valor.cortes.length > 0 &&
+    valor.cortes.every(esCorteMeta)
+  );
+}
+
+export function esFeatureCollection(valor: unknown): valor is FeatureCollection {
+  return (
+    esObjeto(valor) &&
+    valor.type === "FeatureCollection" &&
+    Array.isArray(valor.features) &&
+    valor.features.every(
+      (f) =>
+        esObjeto(f) &&
+        esObjeto(f.properties) &&
+        typeof f.properties.layer === "string" &&
+        esObjeto(f.geometry) &&
+        typeof f.geometry.type === "string" &&
+        "coordinates" in f.geometry,
+    )
+  );
+}
+
+export async function cargarMeta(signal?: AbortSignal): Promise<Meta> {
+  const datos = await pedirJson<unknown>("data/meta.json", signal);
+  if (!esMeta(datos)) throw new Error("meta.json inválido");
+  return datos;
+}
+
+export async function cargarCorte(corte: string, signal?: AbortSignal): Promise<FeatureCollection> {
+  const datos = await pedirJson<unknown>(`data/cortes/${corte}.json`, signal);
+  if (!esFeatureCollection(datos)) throw new Error(`corte ${corte} inválido`);
+  return datos;
 }
 
 export async function cargarHillshade(signal?: AbortSignal): Promise<HillshadeMeta | null> {

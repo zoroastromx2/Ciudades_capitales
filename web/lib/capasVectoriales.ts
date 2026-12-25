@@ -10,6 +10,49 @@ import type { CapaMeta, Feature, Posicion } from "./tipos";
 
 export const DESPLAZAMIENTO_LLENADO_M = 2;
 export const DESPLAZAMIENTO_LINEA_M = 3;
+export const LADO_MAX_LLENADO_M = 100;
+
+interface PuntoRelleno {
+  lon: number;
+  lat: number;
+  x: number;
+  y: number;
+}
+
+function subdividirTriangulo(
+  a: PuntoRelleno,
+  b: PuntoRelleno,
+  c: PuntoRelleno,
+  salida: [PuntoRelleno, PuntoRelleno, PuntoRelleno][],
+  profundidad = 0,
+): void {
+  const ab = Math.hypot(a.x - b.x, a.y - b.y);
+  const bc = Math.hypot(b.x - c.x, b.y - c.y);
+  const ca = Math.hypot(c.x - a.x, c.y - a.y);
+  if (Math.max(ab, bc, ca) <= LADO_MAX_LLENADO_M || profundidad >= 8) {
+    salida.push([a, b, c]);
+    return;
+  }
+  const medio = (p: PuntoRelleno, q: PuntoRelleno): PuntoRelleno => ({
+    lon: (p.lon + q.lon) / 2,
+    lat: (p.lat + q.lat) / 2,
+    x: (p.x + q.x) / 2,
+    y: (p.y + q.y) / 2,
+  });
+  if (ab >= bc && ab >= ca) {
+    const m = medio(a, b);
+    subdividirTriangulo(a, m, c, salida, profundidad + 1);
+    subdividirTriangulo(m, b, c, salida, profundidad + 1);
+  } else if (bc >= ca) {
+    const m = medio(b, c);
+    subdividirTriangulo(a, b, m, salida, profundidad + 1);
+    subdividirTriangulo(a, m, c, salida, profundidad + 1);
+  } else {
+    const m = medio(c, a);
+    subdividirTriangulo(a, b, m, salida, profundidad + 1);
+    subdividirTriangulo(m, b, c, salida, profundidad + 1);
+  }
+}
 
 export interface GeometriaCapas {
   positions: Float32Array;
@@ -128,11 +171,23 @@ export function construirCapasVectoriales(
           return arr;
         });
         const caras = ShapeUtils.triangulateShape(vecContorno, vecHuecos);
+        const puntos: PuntoRelleno[] = todos.map(([lon, lat], idx) => ({
+          lon,
+          lat,
+          x: locales[idx][0],
+          y: locales[idx][1],
+        }));
+        const triangulos: [PuntoRelleno, PuntoRelleno, PuntoRelleno][] = [];
         for (const [ia, ib, ic] of caras) {
-          for (const idx of [ia, ib, ic]) {
-            const [lon, lat] = todos[idx];
-            const [x, y] = locales[idx];
-            posRelleno.push(x, y, elevacion(lon, lat) + DESPLAZAMIENTO_LLENADO_M);
+          subdividirTriangulo(puntos[ia], puntos[ib], puntos[ic], triangulos);
+        }
+        for (const triangulo of triangulos) {
+          for (const punto of triangulo) {
+            posRelleno.push(
+              punto.x,
+              punto.y,
+              elevacion(punto.lon, punto.lat) + DESPLAZAMIENTO_LLENADO_M,
+            );
             colRelleno.push(cRelleno.r, cRelleno.g, cRelleno.b);
           }
         }

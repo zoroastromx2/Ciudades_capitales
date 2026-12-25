@@ -13,10 +13,11 @@ export default function Home() {
   const [relieve, setRelieve] = useState<HillshadeMeta | null>(null);
   const [terreno, setTerreno] = useState<TerrenoDem | null>(null);
   const [idx, setIdx] = useState(0);
+  const [indiceSlider, setIndiceSlider] = useState(0);
   const [datos, setDatos] = useState<FeatureCollection | null>(null);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [errorWebGL, setErrorWebGL] = useState<string | null>(null);
+  const [errorMapa, setErrorMapa] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
   const [reproduciendo, setReproduciendo] = useState(false);
   const [vista3D, setVista3D] = useState(false);
@@ -29,6 +30,7 @@ export default function Home() {
 
   const cacheRef = useRef(new Map<string, FeatureCollection>());
   const tokenRef = useRef(0);
+  const corteActualRef = useRef(0);
 
   useEffect(() => {
     let cancelado = false;
@@ -48,12 +50,18 @@ export default function Home() {
         );
         setDatos(fc);
         setIdx(0);
+        setIndiceSlider(0);
+        corteActualRef.current = 0;
         setCargando(false);
         for (const vecino of [1]) {
           const c = m.cortes[vecino];
           if (c) {
             cargarCorte(c.corte)
-              .then((datosVecino) => cacheRef.current.set(c.corte, datosVecino))
+              .then((datosVecino) => {
+                if (Math.abs(vecino - corteActualRef.current) <= 1) {
+                  cacheRef.current.set(c.corte, datosVecino);
+                }
+              })
               .catch(() => undefined);
           }
         }
@@ -69,10 +77,22 @@ export default function Home() {
     };
   }, []);
 
+  const podarCache = useCallback((indice: number, metaUsada: Meta) => {
+    const permitidos = new Set<string>();
+    for (const j of [indice - 1, indice, indice + 1]) {
+      const c = metaUsada.cortes[j];
+      if (c) permitidos.add(c.corte);
+    }
+    for (const clave of Array.from(cacheRef.current.keys())) {
+      if (!permitidos.has(clave)) cacheRef.current.delete(clave);
+    }
+  }, []);
+
   const irACorte = useCallback(async (indice: number, metaUsada: Meta): Promise<boolean> => {
     const objetivo = metaUsada.cortes[indice];
     if (!objetivo) return false;
     const token = ++tokenRef.current;
+    setIndiceSlider(indice);
     setCargando(true);
     try {
       let fc = cacheRef.current.get(objetivo.corte);
@@ -83,6 +103,8 @@ export default function Home() {
       if (token !== tokenRef.current) return false;
       setDatos(fc);
       setIdx(indice);
+      corteActualRef.current = indice;
+      podarCache(indice, metaUsada);
       setError(null);
       setAviso(null);
       setSeleccion(null);
@@ -92,7 +114,11 @@ export default function Home() {
         const c = metaUsada.cortes[vecino];
         if (c && !cacheRef.current.has(c.corte)) {
           cargarCorte(c.corte)
-            .then((datosVecino) => cacheRef.current.set(c.corte, datosVecino))
+            .then((datosVecino) => {
+              if (Math.abs(vecino - corteActualRef.current) <= 1) {
+                cacheRef.current.set(c.corte, datosVecino);
+              }
+            })
             .catch(() => undefined);
         }
       }
@@ -100,11 +126,12 @@ export default function Home() {
     } catch (err) {
       if (token !== tokenRef.current) return false;
       setError(`No se pudo cargar el corte ${objetivo.anio}: ${err instanceof Error ? err.message : String(err)}`);
+      setIndiceSlider(corteActualRef.current);
       setReproduciendo(false);
       setCargando(false);
       return false;
     }
-  }, []);
+  }, [podarCache]);
 
   useEffect(() => {
     if (!reproduciendo || !meta || cargando) return;
@@ -127,7 +154,7 @@ export default function Home() {
   }
 
   const corteMeta = meta.cortes[idx];
-  const mensajeEstado = errorWebGL ?? error ?? aviso;
+  const mensajeEstado = errorMapa ?? error ?? aviso;
 
   return (
     <div id="app">
@@ -135,6 +162,7 @@ export default function Home() {
         meta={meta}
         corteMeta={corteMeta}
         idx={idx}
+        indiceSlider={indiceSlider}
         cargando={cargando}
         reproduciendo={reproduciendo}
         vista3D={vista3D}
@@ -195,7 +223,9 @@ export default function Home() {
             setMostrarMapaBase(false);
             setAviso("No se pudo cargar el mapa base; se muestra el relieve local.");
           }}
-          onFalloWebGL={(mensaje) => setErrorWebGL(mensaje)}
+          onFalloWebGL={(mensaje) => setErrorMapa(mensaje)}
+          onFalloRelieve={() => setErrorMapa("No se pudo cargar la imagen de relieve.")}
+          onCargarRelieve={() => setErrorMapa(null)}
           onSeleccion={setSeleccion}
         />
         {seleccion ? (
@@ -203,7 +233,7 @@ export default function Home() {
             {seleccion}
           </div>
         ) : null}
-        <div id="estado" className={`estado${mensajeEstado ? " visible" : ""}${error || errorWebGL ? " error" : ""}`} role="status" aria-live="polite">
+        <div id="estado" className={`estado${mensajeEstado ? " visible" : ""}${error || errorMapa ? " error" : ""}`} role="status" aria-live="polite">
           {mensajeEstado}
         </div>
       </main>

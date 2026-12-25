@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { esHillshadeMeta, esTerrenoDem } from "./datos";
+import { esFeatureCollection, esHillshadeMeta, esMeta, esTerrenoDem } from "./datos";
 
 describe("validación de datos", () => {
   it("rechaza el hillshade del esquema anterior sin variantes", () => {
@@ -45,5 +45,40 @@ describe("validación de datos", () => {
     ).toBe(true);
     expect(esTerrenoDem({ ancho: 2 })).toBe(false);
     expect(esTerrenoDem({ ancho: 2, alto: 2, elevacionBase: 1, elevaciones: "x" })).toBe(false);
+  });
+
+  it("valida meta y colecciones de features", () => {
+    const corte = {
+      corte: "01",
+      anio: "1575",
+      titulo: "Villa de la Asunción",
+      capas: [{ layer: "012", nombre: "Manzana", color: "7" }],
+      stats: {},
+    };
+    const meta = {
+      ciudad: "Aguascalientes",
+      localidad: "AGUASCA",
+      crs_origen: "EPSG:32613",
+      bounds: [
+        [21.8, -102.4],
+        [22, -102.2],
+      ],
+      cortes: [corte],
+      capas: [],
+    };
+    expect(esMeta(meta)).toBe(true);
+    expect(esMeta({ ...meta, cortes: [] })).toBe(false);
+    expect(esMeta({ ...meta, cortes: [{ ...corte, capas: "x" }] })).toBe(false);
+    expect(esMeta(null)).toBe(false);
+
+    const feature = {
+      type: "Feature",
+      properties: { layer: "012" },
+      geometry: { type: "Polygon", coordinates: [[[0, 0], [1, 0], [1, 1], [0, 0]]] },
+    };
+    expect(esFeatureCollection({ type: "FeatureCollection", features: [feature] })).toBe(true);
+    expect(esFeatureCollection({ type: "FeatureCollection" })).toBe(false);
+    expect(esFeatureCollection({ type: "FeatureCollection", features: [{ properties: {} }] })).toBe(false);
+    expect(esFeatureCollection({ type: "FeatureCollection", features: [null] })).toBe(false);
   });
 });

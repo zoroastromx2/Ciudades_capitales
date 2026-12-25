@@ -38,6 +38,8 @@ interface Props {
   resetKey: number;
   onFalloMapaBase: () => void;
   onFalloWebGL: (mensaje: string) => void;
+  onFalloRelieve: () => void;
+  onCargarRelieve: () => void;
   onSeleccion: (texto: string | null) => void;
 }
 
@@ -64,6 +66,8 @@ export default function Mapa3D({
   resetKey,
   onFalloMapaBase,
   onFalloWebGL,
+  onFalloRelieve,
+  onCargarRelieve,
   onSeleccion,
 }: Props) {
   const contenedorRef = useRef<HTMLDivElement | null>(null);
@@ -77,6 +81,8 @@ export default function Mapa3D({
   const anioRef = useRef(anio);
   const onFalloRef = useRef(onFalloMapaBase);
   const onFalloWebGLRef = useRef(onFalloWebGL);
+  const onFalloRelieveRef = useRef(onFalloRelieve);
+  const onCargarRelieveRef = useRef(onCargarRelieve);
   const onSeleccionRef = useRef(onSeleccion);
   const ultimoHoverRef = useRef(0);
   const etiquetasRef = useRef<EtiquetaDom[]>([]);
@@ -97,6 +103,12 @@ export default function Mapa3D({
     onFalloWebGLRef.current = onFalloWebGL;
   }, [onFalloWebGL]);
   useEffect(() => {
+    onFalloRelieveRef.current = onFalloRelieve;
+  }, [onFalloRelieve]);
+  useEffect(() => {
+    onCargarRelieveRef.current = onCargarRelieve;
+  }, [onCargarRelieve]);
+  useEffect(() => {
     onSeleccionRef.current = onSeleccion;
   }, [onSeleccion]);
 
@@ -107,7 +119,9 @@ export default function Mapa3D({
       return;
     }
     const { matrix, worldSize, ancho, alto, zoom, origenMercator, escalaMercator } = info;
+    const recolocar = colisionPendienteRef.current;
     for (const item of lista) {
+      if (!recolocar && !item.colisionVisible) continue;
       const nx = origenMercator[0] + item.dato.localX * escalaMercator;
       const ny = origenMercator[1] + item.dato.localY * escalaMercator;
       const wx = nx * worldSize;
@@ -129,11 +143,11 @@ export default function Mapa3D({
       item.y = y;
       item.el.style.transform = `translate(${x.toFixed(2)}px, ${y.toFixed(2)}px) rotate(${item.dato.rotacion}deg) translateY(-100%)`;
       item.el.style.visibility = "visible";
-      if (!colisionPendienteRef.current) {
+      if (!recolocar) {
         item.el.style.display = item.colisionVisible ? "" : "none";
       }
     }
-    if (!colisionPendienteRef.current) return;
+    if (!recolocar) return;
     colisionPendienteRef.current = false;
     const zoomRef = zoomRefEtiquetasRef.current;
     for (const item of lista) {
@@ -252,6 +266,11 @@ export default function Mapa3D({
       const capa = new CapaManzanas3D();
       capaRef.current = capa;
       capa.alRenderizar = actualizarEtiquetas;
+      capa.alFallarTextura = () => {
+        contenedor.dataset.terreno = "oculto";
+        onFalloRelieveRef.current();
+      };
+      capa.alCargarTextura = () => onCargarRelieveRef.current();
       map.addLayer(capa);
       zoomRefEtiquetasRef.current = map.getZoom();
       listoRef.current = true;

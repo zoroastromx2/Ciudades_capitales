@@ -66,7 +66,12 @@ class ServidorEstatico:
 
 
 class SesionNavegador:
-    def __init__(self, url: str, extra_args: tuple[str, ...] = ()):
+    def __init__(
+        self,
+        url: str,
+        extra_args: tuple[str, ...] = (),
+        blocked_urls: tuple[str, ...] = ("*tile.openstreetmap.org/*",),
+    ):
         self.perfil = tempfile.TemporaryDirectory(prefix="sihca-chrome-", ignore_cleanup_errors=True)
         s = socket.socket()
         s.bind(("127.0.0.1", 0))
@@ -91,7 +96,7 @@ class SesionNavegador:
                     f"--user-data-dir={self.perfil.name}",
                     "--window-size=1440,900",
                     *extra_args,
-                    url,
+                    "about:blank",
                 ],
                 stdout=subprocess.DEVNULL,
                 stderr=errfile,
@@ -127,8 +132,9 @@ class SesionNavegador:
         self.send("Runtime.enable")
         self.send("Log.enable")
         self.send("Network.enable")
-        # Bloquear tiles OSM hace determinista la prueba de respaldo sin depender de internet.
-        self.send("Network.setBlockedURLs", {"urls": ["*tile.openstreetmap.org/*"]})
+        # Bloquear URLs antes de navegar evita carreras con la carga inicial.
+        self.send("Network.setBlockedURLs", {"urls": list(blocked_urls)})
+        self.send("Page.navigate", {"url": url})
 
     def send(self, method, params=None):
         self.msg_id += 1
@@ -187,6 +193,17 @@ class SesionNavegador:
                 salida.append(det.get("exception", {}).get("description") or det.get("text"))
             elif ev.get("method") == "Runtime.consoleAPICalled" and ev["params"].get("type") == "error":
                 salida.append("console.error: " + str([a.get("value") for a in ev["params"].get("args", [])]))
+            elif ev.get("method") == "Log.entryAdded":
+                entry = ev["params"].get("entry", {})
+                if entry.get("level") != "error":
+                    continue
+                texto = str(entry.get("text", ""))
+                url = str(entry.get("url", ""))
+                if "tile.openstreetmap.org" in texto or "tile.openstreetmap.org" in url:
+                    continue
+                if "hillshade" in url and "ERR_BLOCKED_BY_CLIENT" in texto:
+                    continue
+                salida.append("log.error: " + texto)
         return salida
 
     def cerrar(self):
@@ -353,6 +370,20 @@ class TestNavegador(unittest.TestCase):
             self.assertIn("WebGL", texto)
             self.assertFalse(s.eval("!!document.getElementById('__next_error__')"))
             self.assertTrue(s.eval("!!document.getElementById('titulo-corte')"))
+        finally:
+            s.cerrar()
+
+    def test_hillshade_roto_oculta_terreno_y_avisa(self):
+        s = SesionNavegador(
+            self.servidor.url,
+            blocked_urls=("*tile.openstreetmap.org/*", "*hillshade.webp*"),
+        )
+        try:
+            s.esperar("document.getElementById('estado')?.classList.contains('visible')", timeout=12)
+            texto = s.eval("document.getElementById('estado').textContent") or ""
+            self.assertIn("relieve", texto.lower())
+            self.assertFalse(s.eval("!!document.getElementById('__next_error__')"))
+            self.assertEqual(s.eval("document.getElementById('mapa').dataset.terreno"), "oculto")
         finally:
             s.cerrar()
 

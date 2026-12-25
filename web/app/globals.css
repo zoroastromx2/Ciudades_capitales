@@ -372,7 +372,7 @@ input:focus-visible {
   overflow: hidden;
   pointer-events: none;
   position: absolute;
-  z-index: 5;
+  z-index: 1;
 }
 
 .etiqueta-mapa {
