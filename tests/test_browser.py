@@ -377,7 +377,7 @@ class TestNavegador(unittest.TestCase):
         s.esperar("document.getElementById('titulo-corte')?.textContent === 'Villa de la Asunción'", timeout=12)
         self.assertEqual(
             s.eval("[...document.querySelectorAll('#selector-ciudad option')].map(o => o.value).join(',')"),
-            "AGUASCA,MEXICALI",
+            "AGUASCA,MEXICALI,LAPAZ,CAMPECHE,SALTILLO",
         )
         s.seleccionar("#selector-ciudad", "MEXICALI")
         s.esperar("document.getElementById('anio').textContent === '1902'", timeout=15)
@@ -398,6 +398,32 @@ class TestNavegador(unittest.TestCase):
             "document.getElementById('mapa').dataset.relieveUrl.endsWith('data/AGUASCA/hillshade.webp')",
             timeout=12,
         )
+        self.assertEqual(s.errores_js(), [])
+
+    def test_cambio_a_ciudades_nuevas(self):
+        s = self.sesion
+        s.esperar("document.getElementById('titulo-corte')?.textContent === 'Villa de la Asunción'", timeout=12)
+        casos = [
+            ("LAPAZ", "1886", "La Paz", "190"),
+            ("CAMPECHE", "1658", "Villa de San Francisco de Campeche", "88"),
+            ("SALTILLO", "1835", "La Villa de Saltillo", "104"),
+        ]
+        for localidad, anio, titulo, manzanas in casos:
+            s.seleccionar("#selector-ciudad", localidad)
+            s.esperar(
+                f"document.getElementById('anio').textContent === {json.dumps(anio)}",
+                timeout=15,
+            )
+            self.assertEqual(s.eval("document.getElementById('selector-ciudad').value"), localidad)
+            self.assertEqual(s.eval("document.getElementById('titulo-corte').textContent"), titulo)
+            self.assertEqual(s.eval("document.getElementById('resumen-manzanas').textContent"), manzanas)
+            s.esperar(
+                "document.getElementById('mapa').dataset.terreno === 'visible' "
+                f"&& document.getElementById('mapa').dataset.relieveUrl.endsWith('data/{localidad}/hillshade.webp')",
+                timeout=12,
+            )
+        s.seleccionar("#selector-ciudad", "AGUASCA")
+        s.esperar("document.getElementById('anio').textContent === '1575'", timeout=15)
         self.assertEqual(s.errores_js(), [])
 
     def test_sin_webgl_muestra_aviso(self):

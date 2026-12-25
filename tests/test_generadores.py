@@ -66,11 +66,31 @@ class TestGeneradores(unittest.TestCase):
         cfg = self.bd.CIUDADES["MEXICALI"]
         self.assertFalse(self.bd.es_simbolo_arco("012", 0, 0, cfg))
         self.assertFalse(self.bd.es_simbolo_polilinea("012", 2, 634000, 3614000, 634100, 3614100, cfg))
+        for localidad, (arc_x, arc_y), bbox in [
+            ("LAPAZ", (566207.8523015976, 2675304.8271980286), (565890, 2674748, 567511, 2674750)),
+            ("CAMPECHE", (754378.378320694, 2202103.142250061), (754060, 2201547, 755682, 2201549)),
+            ("SALTILLO", (290014.1980948448, 2825837.946281433), (289537, 2825003, 291970, 2825006)),
+        ]:
+            cfg = self.bd.CIUDADES[localidad]
+            self.assertTrue(self.bd.es_simbolo_arco("012", arc_x, arc_y, cfg), localidad)
+            self.assertFalse(self.bd.es_simbolo_arco("100", arc_x, arc_y, cfg), localidad)
+            self.assertFalse(self.bd.es_simbolo_arco("012", arc_x + 1000, arc_y, cfg), localidad)
+            x0, y0, x1, y1 = bbox
+            self.assertTrue(self.bd.es_simbolo_polilinea("012", 2, x0, y0, x1, y1, cfg), localidad)
+            self.assertFalse(self.bd.es_simbolo_polilinea("012", 3, x0, y0, x1, y1, cfg), localidad)
+            self.assertFalse(self.bd.es_simbolo_polilinea("100", 2, x0, y0, x1, y1, cfg), localidad)
 
     def test_indice_de_ciudades(self):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp)
-            for localidad, nombre in [("MEXICALI", "Baja California"), ("AGUASCA", "Aguascalientes")]:
+            ciudades = [
+                ("SALTILLO", "Coahuila"),
+                ("CAMPECHE", "Campeche"),
+                ("LAPAZ", "Baja California Sur"),
+                ("MEXICALI", "Baja California"),
+                ("AGUASCA", "Aguascalientes"),
+            ]
+            for localidad, nombre in ciudades:
                 (out / localidad).mkdir()
                 (out / localidad / "meta.json").write_text(
                     json.dumps({"ciudad": nombre, "localidad": localidad}), encoding="utf-8"
@@ -88,6 +108,9 @@ class TestGeneradores(unittest.TestCase):
                 [
                     {"id": "AGUASCA", "nombre": "Aguascalientes"},
                     {"id": "MEXICALI", "nombre": "Baja California"},
+                    {"id": "LAPAZ", "nombre": "Baja California Sur"},
+                    {"id": "CAMPECHE", "nombre": "Campeche"},
+                    {"id": "SALTILLO", "nombre": "Coahuila"},
                 ],
             )
             (out / "MEXICALI" / "meta.json").write_text(
@@ -155,6 +178,62 @@ class TestGeneradores(unittest.TestCase):
             ter = json.loads((out / "terreno.json").read_text(encoding="utf-8"))
             self.assertEqual((ter["ancho"], ter["alto"]), (9, 9))
             self.assertEqual(len(ter["elevaciones"]), 81)
+            self.assertEqual(list(base.glob(".data-*")), [])
+
+    def test_construir_contexto_con_mosaico_de_dos_tiles(self):
+        import numpy as np
+        import rasterio
+        from rasterio.transform import from_origin
+
+        bounds = [[25.3, -100.9], [25.5, -100.7]]
+        tiles = self.bc.tiles_dem(bounds, 0.05)
+        self.assertEqual(
+            [nombre for _, nombre in tiles],
+            ["copernicus_N25_W101.tif"],
+        )
+        bounds = [[25.3, -101.08], [25.5, -100.9]]
+        tiles = self.bc.tiles_dem(bounds, 0.05)
+        self.assertEqual(
+            [nombre for _, nombre in tiles],
+            ["copernicus_N25_W102.tif", "copernicus_N25_W101.tif"],
+        )
+        with self.assertRaises(SystemExit):
+            self.bc.tile_dem(bounds, 0.05)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            cache = base / "cache"
+            cache.mkdir()
+            out = base / "data"
+            out.mkdir()
+            (out / "meta.json").write_text('{"bounds": []}', encoding="utf-8")
+            for lon0, tag, valor in [(-102, "W102", 1800.0), (-101, "W101", 2200.0)]:
+                with rasterio.open(
+                    cache / f"copernicus_N25_{tag}.tif",
+                    "w",
+                    driver="GTiff",
+                    height=20,
+                    width=20,
+                    count=1,
+                    dtype="float32",
+                    crs="EPSG:4326",
+                    transform=from_origin(lon0, 26, 0.05, 0.05),
+                ) as dst:
+                    dst.write(np.full((20, 20), valor, dtype="float32"), 1)
+            self.bc.construir_contexto(
+                out,
+                bounds,
+                cache,
+                pad=0.05,
+                factores=(1.0,),
+                grid_terreno=9,
+            )
+            ter = json.loads((out / "terreno.json").read_text(encoding="utf-8"))
+            self.assertEqual((ter["ancho"], ter["alto"]), (9, 9))
+            self.assertEqual(ter["elevacionMin"], 1800)
+            self.assertEqual(ter["elevacionMax"], 2200)
+            self.assertLessEqual(ter["bounds"][0][1], -101.1)
+            self.assertGreaterEqual(ter["bounds"][1][1], -100.9)
             self.assertEqual(list(base.glob(".data-*")), [])
 
 

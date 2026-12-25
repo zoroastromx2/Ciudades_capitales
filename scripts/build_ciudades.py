@@ -6,6 +6,9 @@ import argparse
 import json
 from pathlib import Path
 
+# Orden oficial de las entidades ya publicadas; las demás van al final por id.
+ORDEN = ["AGUASCA", "MEXICALI", "LAPAZ", "CAMPECHE", "SALTILLO"]
+
 
 def main() -> None:
     ap = argparse.ArgumentParser(description="Genera el índice de ciudades del sitio SIHCA")
@@ -27,6 +30,7 @@ def main() -> None:
         ciudades.append({"id": carpeta.name, "nombre": meta["ciudad"]})
     if not ciudades:
         raise SystemExit(f"No hay carpetas de ciudad con meta.json en {out}")
+    ciudades.sort(key=lambda c: (ORDEN.index(c["id"]) if c["id"] in ORDEN else len(ORDEN), c["id"]))
     tmp = out / "ciudades.json.part"
     tmp.write_text(
         json.dumps(ciudades, ensure_ascii=False, separators=(",", ":")) + "\n",

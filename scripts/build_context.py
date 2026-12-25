@@ -13,27 +13,47 @@ from pathlib import Path
 import numpy as np
 import rasterio
 from PIL import Image
-from rasterio.windows import bounds as wbounds
+from rasterio.transform import from_origin
+from rasterio.windows import Window, bounds as wbounds
 from rasterio.windows import from_bounds
 from rasterio.windows import transform as wtransform
 
 from publicacion import crear_staging, publicar_directorio
 
 
-def tile_dem(bounds_meta: list, pad: float) -> tuple[str, str]:
-    lat_min, lon_min = bounds_meta[0]
-    lat_max, lon_max = bounds_meta[1]
-    oeste, sur = lon_min - pad, lat_min - pad
-    este, norte = lon_max + pad, lat_max + pad
-    lat0 = math.floor(sur)
-    lon0 = math.floor(oeste)
-    if math.floor(norte) != lat0 or math.floor(este) != lon0:
-        raise SystemExit("El área cruza más de un tile DEM de Copernicus; se requiere mosaico")
+def _tile_dem_por_indice(lat0: int, lon0: int) -> tuple[str, str]:
     lat_tag = f"N{lat0:02d}" if lat0 >= 0 else f"S{abs(lat0):02d}"
     lon_tag = f"E{lon0:03d}" if lon0 >= 0 else f"W{abs(lon0):03d}"
     dem_id = f"Copernicus_DSM_COG_10_{lat_tag}_00_{lon_tag}_00_DEM"
     url = f"https://copernicus-dem-30m.s3.amazonaws.com/{dem_id}/{dem_id}.tif"
     return url, f"copernicus_{lat_tag}_{lon_tag}.tif"
+
+
+def tiles_dem(bounds_meta: list, pad: float) -> list[tuple[str, str]]:
+    lat_min, lon_min = bounds_meta[0]
+    lat_max, lon_max = bounds_meta[1]
+    oeste, sur = lon_min - pad, lat_min - pad
+    este, norte = lon_max + pad, lat_max + pad
+    if oeste >= este or sur >= norte:
+        raise SystemExit("bounds inválidos para el DEM")
+    lat0 = math.floor(sur)
+    lat1 = math.ceil(norte) - 1
+    lon0 = math.floor(oeste)
+    lon1 = math.ceil(este) - 1
+    if lat0 > lat1 or lon0 > lon1:
+        raise SystemExit("bounds inválidos para el DEM")
+    return [
+        _tile_dem_por_indice(lat, lon)
+        for lat in range(lat0, lat1 + 1)
+        for lon in range(lon0, lon1 + 1)
+    ]
+
+
+def tile_dem(bounds_meta: list, pad: float) -> tuple[str, str]:
+    tiles = tiles_dem(bounds_meta, pad)
+    if len(tiles) != 1:
+        raise SystemExit("El área cruza más de un tile DEM de Copernicus")
+    return tiles[0]
 
 
 def leer_meta(out_dir: Path) -> dict:
@@ -80,12 +100,13 @@ def _construir_en_directorio(
     oeste, sur = lon_min - pad, lat_min - pad
     este, norte = lon_max + pad, lat_max + pad
 
-    dem_url, dem_file = tile_dem(bounds_meta, pad)
-    tile = cache_dir / dem_file
-    descargar(dem_url, tile)
+    dem_tiles = tiles_dem(bounds_meta, pad)
+    tiles = [cache_dir / dem_file for _, dem_file in dem_tiles]
+    for dem_url, dem_file in dem_tiles:
+        descargar(dem_url, cache_dir / dem_file)
 
-    def leer_tile():
-        with rasterio.open(tile) as src:
+    def leer_tile(ruta: Path):
+        with rasterio.open(ruta) as src:
             o = max(oeste, src.bounds.left + 0.001)
             su = max(sur, src.bounds.bottom + 0.001)
             es = min(este, src.bounds.right - 0.001)
@@ -96,12 +117,53 @@ def _construir_en_directorio(
             w_local, s_local, e_local, n_local = wbounds(ventana, src.transform)
             return datos, trans_local, w_local, s_local, e_local, n_local
 
+    def leer_dem():
+        if len(tiles) == 1:
+            return leer_tile(tiles[0])
+        fuentes = [rasterio.open(ruta) for ruta in tiles]
+        try:
+            o = max(oeste, min(src.bounds.left for src in fuentes) + 0.001)
+            su = max(sur, min(src.bounds.bottom for src in fuentes) + 0.001)
+            es = min(este, max(src.bounds.right for src in fuentes) - 0.001)
+            no = min(norte, max(src.bounds.top for src in fuentes) - 0.001)
+            res_x = abs(fuentes[0].transform.a)
+            res_y = abs(fuentes[0].transform.e)
+            col0 = math.floor(o / res_x + 1e-6)
+            col1 = math.ceil(es / res_x - 1e-6)
+            fila_n = math.ceil(no / res_y - 1e-6)
+            fila_s = math.floor(su / res_y + 1e-6)
+            ancho = col1 - col0
+            alto = fila_n - fila_s
+            datos = np.zeros((alto, ancho), dtype="float64")
+            for src in fuentes:
+                x0 = round(src.bounds.left / res_x) - col0
+                x1 = x0 + src.width
+                y0 = fila_n - round(src.bounds.top / res_y)
+                y1 = y0 + src.height
+                dx0, dx1 = max(0, x0), min(ancho, x1)
+                dy0, dy1 = max(0, y0), min(alto, y1)
+                if dx0 >= dx1 or dy0 >= dy1:
+                    continue
+                ventana = Window(dx0 - x0, dy0 - y0, dx1 - dx0, dy1 - dy0)
+                datos[dy0:dy1, dx0:dx1] = src.read(1, window=ventana).astype("float64")
+            w_local = col0 * res_x
+            e_local = col1 * res_x
+            n_local = fila_n * res_y
+            s_local = fila_s * res_y
+            trans_local = from_origin(w_local, n_local, res_x, res_y)
+            return datos, trans_local, w_local, s_local, e_local, n_local
+        finally:
+            for src in fuentes:
+                src.close()
+
     try:
-        z, trans, w, s, e, n = leer_tile()
+        z, trans, w, s, e, n = leer_dem()
     except Exception:
-        tile.unlink(missing_ok=True)
-        descargar(dem_url, tile)
-        z, trans, w, s, e, n = leer_tile()
+        for ruta in tiles:
+            ruta.unlink(missing_ok=True)
+        for dem_url, dem_file in dem_tiles:
+            descargar(dem_url, cache_dir / dem_file)
+        z, trans, w, s, e, n = leer_dem()
 
     bounds = [[round(s, 6), round(w, 6)], [round(n, 6), round(e, 6)]]
     lat_mid = (s + n) / 2.0

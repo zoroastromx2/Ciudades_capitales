@@ -27,6 +27,30 @@ CIUDADES = {
         "nombre": "Baja California",
         "simbolo_arcos": (),
     },
+    "LAPAZ": {
+        "nombre": "Baja California Sur",
+        "simbolo_arcos": (
+            (566207.8523015976, 2675304.8271980286),
+            (567236.553609848, 2675385.4968032837),
+        ),
+        "simbolo_polilinea_bbox": (565840.0, 2673905.0, 567560.0, 2675305.0),
+    },
+    "CAMPECHE": {
+        "nombre": "Campeche",
+        "simbolo_arcos": (
+            (754378.378320694, 2202103.142250061),
+            (755407.0800170898, 2202183.813228607),
+        ),
+        "simbolo_polilinea_bbox": (754035.0, 2200665.0, 755735.0, 2202165.0),
+    },
+    "SALTILLO": {
+        "nombre": "Coahuila",
+        "simbolo_arcos": (
+            (290014.1980948448, 2825837.946281433),
+            (291557.2506389618, 2825958.952747345),
+        ),
+        "simbolo_polilinea_bbox": (289480.0, 2823750.0, 292030.0, 2825830.0),
+    },
 }
 TITULO_LAYER = "012"
 CONECTORES_TITULO = {"de", "del", "la", "las", "los", "y"}
@@ -188,12 +212,17 @@ def consultar_corte(con: duckdb.DuckDBPyConnection, carpeta: Path, crs: str, cfg
                 continue
             agregar(layer, {"tabla": "P", "num_id": num_id}, gj, "Line")
 
-    # Líneas
+    # Líneas (en algunas ciudades el símbolo decorativo usa esta tabla en lugar de polilíneas)
     if (carpeta / "lineas.parquet").exists():
         filas = con.execute(
-            f"SELECT layer, {geom_expr} FROM read_parquet(?)", [parquet("lineas")]
+            f"""SELECT layer, ST_NPoints(geometry),
+                       ST_XMin(geometry), ST_YMin(geometry), ST_XMax(geometry), ST_YMax(geometry), {geom_expr}
+                FROM read_parquet(?)""",
+            [parquet("lineas")],
         ).fetchall()
-        for layer, gj in filas:
+        for layer, n_vertices, minx, miny, maxx, maxy, gj in filas:
+            if es_simbolo_polilinea(layer, n_vertices, minx, miny, maxx, maxy, cfg):
+                continue
             agregar(layer, {"tabla": "L"}, gj, "Line")
 
     # Arcos (se omiten los 2 arcos decorativos del título)

@@ -28,9 +28,63 @@ TITULOS_ESPERADOS = [
 CIUDADES_ESPERADAS = [
     {"id": "AGUASCA", "nombre": "Aguascalientes"},
     {"id": "MEXICALI", "nombre": "Baja California"},
+    {"id": "LAPAZ", "nombre": "Baja California Sur"},
+    {"id": "CAMPECHE", "nombre": "Campeche"},
+    {"id": "SALTILLO", "nombre": "Coahuila"},
 ]
-CORTES_MEXICALI = ["01", "02", "03", "04", "05", "06"]
+CORTES_ESPERADOS = {
+    "AGUASCA": [f"{i:02d}" for i in range(1, 10)],
+    "MEXICALI": ["01", "02", "03", "04", "05", "06"],
+    "LAPAZ": ["02", "03", "04", "05", "08", "09", "10", "11"],
+    "CAMPECHE": ["01", "02", "03", "04", "05", "06", "07"],
+    "SALTILLO": ["01", "02", "03", "04", "05", "06", "07", "08"],
+}
+CORTES_MEXICALI = CORTES_ESPERADOS["MEXICALI"]
 ANIOS_MEXICALI = ["1902", "1932", "1949", "1968", "1975", "1993"]
+CIUDADES_NUEVAS = {
+    "LAPAZ": {
+        "ciudad": "Baja California Sur",
+        "crs": "EPSG:32612",
+        "anios": ["1886", "1907", "1932", "1944", "1965", "1973", "1981", "1993"],
+        "titulos": ["La Paz", "La Paz"] + ["Ciudad de la Paz"] * 6,
+        "bounds": ((24.0, 24.25), (-110.5, -110.15)),
+        "capas": 66,
+        "stats_012": ((190, 158.7), (2796, 2141.5)),
+    },
+    "CAMPECHE": {
+        "ciudad": "Campeche",
+        "crs": "EPSG:32615",
+        "anios": ["1658", "1690", "1779", "1902", "1962", "1977", "1993"],
+        "titulos": [
+            "Villa de San Francisco de Campeche",
+            "Villa de San Francisco de Campeche",
+            "Ciudad de San Francisco de Campeche",
+            "Ciudad de Campeche",
+            "Ciudad de Campeche",
+            "Ciudad de Campeche",
+            "Ciudad de Campeche",
+        ],
+        "bounds": ((19.7, 20.0), (-90.7, -90.4)),
+        "capas": 67,
+        "stats_012": ((88, 14.0), (2314, 2819.5)),
+    },
+    "SALTILLO": {
+        "ciudad": "Coahuila",
+        "crs": "EPSG:32614",
+        "anios": ["1835", "1878", "1902", "1917", "1926", "1948", "1971", "1993"],
+        "titulos": ["La Villa de Saltillo"] + ["Ciudad de Saltillo"] * 7,
+        "bounds": ((25.2, 25.7), (-101.2, -100.7)),
+        "capas": 50,
+        "stats_012": ((104, 158.1), (6230, 3648.1)),
+    },
+}
+ELEVACIONES_ESPERADAS = {
+    "AGUASCA": (1000, 4000),
+    "MEXICALI": (-100, 1000),
+    "LAPAZ": (-100, 1000),
+    "CAMPECHE": (-100, 300),
+    "SALTILLO": (500, 4000),
+}
 
 
 def cargar_meta(localidad="AGUASCA"):
@@ -67,22 +121,18 @@ class TestDatosGenerados(unittest.TestCase):
             "public/maplibre-gl-worker.js",
         ]:
             self.assertTrue((WEB / rel).is_file(), f"falta web/{rel}")
-        for rel in [
-            "ciudades.json",
-            "AGUASCA/meta.json", "AGUASCA/cortes/01.json", "AGUASCA/cortes/09.json",
-            "AGUASCA/hillshade.json", "AGUASCA/hillshade.webp", "AGUASCA/terreno.json",
-            "MEXICALI/meta.json", "MEXICALI/cortes/01.json", "MEXICALI/cortes/06.json",
-            "MEXICALI/hillshade.json", "MEXICALI/hillshade.webp", "MEXICALI/terreno.json",
-        ]:
-            self.assertTrue((DATA / rel).is_file(), f"falta web/public/data/{rel}")
-        self.assertEqual(
-            sorted(p.stem for p in (DATA / "AGUASCA" / "cortes").glob("*.json")),
-            [f"{i:02d}" for i in range(1, 10)],
-        )
-        self.assertEqual(
-            sorted(p.stem for p in (DATA / "MEXICALI" / "cortes").glob("*.json")),
-            CORTES_MEXICALI,
-        )
+        self.assertTrue((DATA / "ciudades.json").is_file(), "falta web/public/data/ciudades.json")
+        for localidad, cortes in CORTES_ESPERADOS.items():
+            for rel in [
+                f"{localidad}/meta.json", f"{localidad}/cortes/{cortes[0]}.json",
+                f"{localidad}/cortes/{cortes[-1]}.json", f"{localidad}/hillshade.json",
+                f"{localidad}/hillshade.webp", f"{localidad}/terreno.json",
+            ]:
+                self.assertTrue((DATA / rel).is_file(), f"falta web/public/data/{rel}")
+            self.assertEqual(
+                sorted(p.stem for p in (DATA / localidad / "cortes").glob("*.json")),
+                cortes,
+            )
         self.assertFalse((DATA / "meta.json").exists(), "meta.json debe vivir por ciudad")
         self.assertFalse((DATA / "cortes").exists(), "cortes debe vivir por ciudad")
         self.assertFalse((ROOT / "site").exists(), "el frontend viejo site/ debe estar retirado")
@@ -124,10 +174,39 @@ class TestDatosGenerados(unittest.TestCase):
         self.assertEqual((s06["n_pol"], s06["area_ha"]), (6634, 4904.4))
         self.assertGreater(s06["n_pol"], s01["n_pol"])
 
+    def test_meta_ciudades_nuevas(self):
+        self.assertEqual(
+            json.loads((DATA / "ciudades.json").read_text(encoding="utf-8")),
+            CIUDADES_ESPERADAS,
+        )
+        for localidad, esperado in CIUDADES_NUEVAS.items():
+            meta = cargar_meta(localidad)
+            self.assertEqual(meta["ciudad"], esperado["ciudad"])
+            self.assertEqual(meta["localidad"], localidad)
+            self.assertEqual(meta["crs_origen"], esperado["crs"])
+            self.assertEqual([c["corte"] for c in meta["cortes"]], CORTES_ESPERADOS[localidad])
+            self.assertEqual([c["anio"] for c in meta["cortes"]], esperado["anios"])
+            self.assertEqual([c["titulo"] for c in meta["cortes"]], esperado["titulos"])
+            (lat_min, lon_min), (lat_max, lon_max) = meta["bounds"]
+            (lat_a, lat_b), (lon_a, lon_b) = esperado["bounds"]
+            self.assertTrue(lat_a < lat_min < lat_max < lat_b, localidad)
+            self.assertTrue(lon_a < lon_min < lon_max < lon_b, localidad)
+            capas = {c["layer"]: c for c in meta["capas"]}
+            self.assertEqual(capas["012"]["nombre"], "Manzana")
+            self.assertEqual(len(capas), esperado["capas"])
+            s_ini = meta["cortes"][0]["stats"]["012"]
+            s_fin = meta["cortes"][-1]["stats"]["012"]
+            self.assertEqual((s_ini["n_pol"], s_ini["area_ha"]), esperado["stats_012"][0])
+            self.assertEqual((s_fin["n_pol"], s_fin["area_ha"]), esperado["stats_012"][1])
+            self.assertGreater(s_fin["n_pol"], s_ini["n_pol"])
+
     def test_coordenadas_wgs84_y_bounds(self):
         rangos = {
             "AGUASCA": ((21.5, 22.3), (-103.5, -102.0)),
             "MEXICALI": ((32.3, 32.9), (-115.9, -115.1)),
+            "LAPAZ": ((23.9, 24.3), (-110.6, -110.1)),
+            "CAMPECHE": ((19.6, 20.1), (-90.8, -90.3)),
+            "SALTILLO": ((25.1, 25.7), (-101.3, -100.6)),
         }
         for localidad, ((lat_a, lat_b), (lon_a, lon_b)) in rangos.items():
             meta = cargar_meta(localidad)
@@ -179,11 +258,11 @@ class TestDatosGenerados(unittest.TestCase):
         self.assertTrue((WEB / "public" / "maplibre-gl-worker.js").is_file())
 
     def test_peso_sitio(self):
-        for localidad in ("AGUASCA", "MEXICALI"):
+        for localidad in CORTES_ESPERADOS:
             peso = sum(p.stat().st_size for p in (DATA / localidad).rglob("*") if p.is_file())
-            self.assertLess(peso, 8 * 1024 * 1024, f"{localidad} pesa {peso / 1048576:.2f} MB")
+            self.assertLess(peso, 12 * 1024 * 1024, f"{localidad} pesa {peso / 1048576:.2f} MB")
         total = sum(p.stat().st_size for p in (WEB / "public").rglob("*") if p.is_file())
-        self.assertLess(total, 16 * 1024 * 1024, f"web/public pesa {total / 1048576:.2f} MB")
+        self.assertLess(total, 36 * 1024 * 1024, f"web/public pesa {total / 1048576:.2f} MB")
 
     def test_etiquetas_y_angulo_en_grados(self):
         fc01 = self.cortes["01"]
@@ -221,26 +300,46 @@ class TestDatosGenerados(unittest.TestCase):
         self.assertEqual(build_data.CIUDADES["AGUASCA"]["nombre"], "Aguascalientes")
         self.assertIn("MEXICALI", build_data.CIUDADES)
         self.assertEqual(build_data.CIUDADES["MEXICALI"]["nombre"], "Baja California")
+        for localidad, nombre in [
+            ("LAPAZ", "Baja California Sur"),
+            ("CAMPECHE", "Campeche"),
+            ("SALTILLO", "Coahuila"),
+        ]:
+            self.assertIn(localidad, build_data.CIUDADES)
+            self.assertEqual(build_data.CIUDADES[localidad]["nombre"], nombre)
         url, filename = build_context.tile_dem(self.meta["bounds"], 0.05)
         self.assertEqual(filename, "copernicus_N21_W103.tif")
         self.assertIn("Copernicus_DSM_COG_10_N21_00_W103_00_DEM", url)
         url_mx, filename_mx = build_context.tile_dem(cargar_meta("MEXICALI")["bounds"], 0.05)
         self.assertEqual(filename_mx, "copernicus_N32_W116.tif")
         self.assertIn("Copernicus_DSM_COG_10_N32_00_W116_00_DEM", url_mx)
+        url_lp, filename_lp = build_context.tile_dem(cargar_meta("LAPAZ")["bounds"], 0.05)
+        self.assertEqual(filename_lp, "copernicus_N24_W111.tif")
+        self.assertIn("Copernicus_DSM_COG_10_N24_00_W111_00_DEM", url_lp)
+        url_cp, filename_cp = build_context.tile_dem(cargar_meta("CAMPECHE")["bounds"], 0.05)
+        self.assertEqual(filename_cp, "copernicus_N19_W091.tif")
+        self.assertIn("Copernicus_DSM_COG_10_N19_00_W091_00_DEM", url_cp)
+        tiles_saltillo = build_context.tiles_dem(cargar_meta("SALTILLO")["bounds"], 0.05)
+        self.assertEqual(
+            [nombre for _, nombre in tiles_saltillo],
+            ["copernicus_N25_W102.tif", "copernicus_N25_W101.tif"],
+        )
+        with self.assertRaises(SystemExit):
+            build_context.tile_dem(cargar_meta("SALTILLO")["bounds"], 0.05)
         with self.assertRaises(SystemExit):
             build_context.tile_dem([[10.1, -102.1], [10.2, -102.0]], 0.05)
 
     def test_fondo_relieve(self):
-        for localidad in ("AGUASCA", "MEXICALI"):
+        for localidad in CORTES_ESPERADOS:
             carpeta = DATA / localidad
+            meta = cargar_meta(localidad)
             hill = json.loads((carpeta / "hillshade.json").read_text(encoding="utf-8"))
+            (mlat0, mlon0), (mlat1, mlon1) = meta["bounds"]
             (lat_min, lon_min), (lat_max, lon_max) = hill["bounds"]
-            if localidad == "AGUASCA":
-                self.assertTrue(21.6 < lat_min < lat_max < 22.2)
-                self.assertTrue(-102.6 < lon_min < lon_max < -102.0)
-            else:
-                self.assertTrue(32.4 < lat_min < lat_max < 32.8)
-                self.assertTrue(-115.7 < lon_min < lon_max < -115.2)
+            self.assertTrue(mlat0 - 0.051 <= lat_min < mlat0, localidad)
+            self.assertTrue(mlat1 < lat_max <= mlat1 + 0.051, localidad)
+            self.assertTrue(mlon0 - 0.051 <= lon_min < mlon0, localidad)
+            self.assertTrue(mlon1 < lon_max <= mlon1 + 0.051, localidad)
             variantes = {v["factor"]: v["url"] for v in hill["variantes"]}
             self.assertEqual(sorted(variantes), [0, 0.5, 1, 1.5, 2])
             self.assertIsNone(variantes[0])
@@ -254,7 +353,7 @@ class TestDatosGenerados(unittest.TestCase):
                 )
 
     def test_terreno_3d(self):
-        for localidad in ("AGUASCA", "MEXICALI"):
+        for localidad in CORTES_ESPERADOS:
             carpeta = DATA / localidad
             hill = json.loads((carpeta / "hillshade.json").read_text(encoding="utf-8"))
             ter = json.loads((carpeta / "terreno.json").read_text(encoding="utf-8"))
@@ -266,30 +365,29 @@ class TestDatosGenerados(unittest.TestCase):
             self.assertEqual(ter["elevacionMin"], min(ter["elevaciones"]))
             self.assertEqual(ter["elevacionMax"], max(ter["elevaciones"]))
             self.assertTrue(ter["elevacionMin"] < ter["elevacionMax"], localidad)
-            if localidad == "AGUASCA":
-                self.assertTrue(1000 < ter["elevacionMin"] < ter["elevacionMax"] < 4000)
-            else:
-                self.assertTrue(-100 < ter["elevacionMin"] < ter["elevacionMax"] < 1000)
+            bajo, alto = ELEVACIONES_ESPERADAS[localidad]
+            self.assertTrue(
+                bajo < ter["elevacionMin"] < ter["elevacionMax"] < alto,
+                f"elevaciones fuera de rango en {localidad}",
+            )
             self.assertTrue(ter["elevacionMin"] <= ter["elevacionBase"] <= ter["elevacionMax"])
             base_idx = (ter["alto"] // 2) * ter["ancho"] + ter["ancho"] // 2
             self.assertEqual(ter["elevacionBase"], ter["elevaciones"][base_idx])
 
     def test_simbolo_y_titulos_fuera_del_mapa(self):
-        for corte_meta in self.meta["cortes"]:
-            fc = self.cortes[corte_meta["corte"]]
-            for f in fc["features"]:
-                self.assertFalse(
-                    f["properties"]["layer"] == "012" and f["geometry"]["type"] == "Point",
-                    f"quedó un texto de título en el mapa del corte {corte_meta['corte']}",
+        for localidad in CORTES_ESPERADOS:
+            meta = self.meta if localidad == "AGUASCA" else cargar_meta(localidad)
+            for corte_meta in meta["cortes"]:
+                fc = (
+                    self.cortes[corte_meta["corte"]]
+                    if localidad == "AGUASCA"
+                    else cargar_corte(corte_meta["corte"], localidad)
                 )
-        meta_mx = cargar_meta("MEXICALI")
-        for corte_meta in meta_mx["cortes"]:
-            fc = cargar_corte(corte_meta["corte"], "MEXICALI")
-            for f in fc["features"]:
-                self.assertFalse(
-                    f["properties"]["layer"] == "012" and f["geometry"]["type"] == "Point",
-                    f"quedó un texto de título en Baja California corte {corte_meta['corte']}",
-                )
+                for f in fc["features"]:
+                    self.assertFalse(
+                        f["properties"]["layer"] == "012" and f["geometry"]["type"] == "Point",
+                        f"quedó un texto de título en {localidad} corte {corte_meta['corte']}",
+                    )
 
     @unittest.skipUnless(HAY_FUENTE, "define SIHCA_SOURCE con la carpeta EXPORT_GEO")
     def test_coordenadas_coinciden_con_fuente(self):
@@ -333,133 +431,162 @@ class TestDatosGenerados(unittest.TestCase):
         import build_data
 
         con = duckdb.connect()
-        con.execute("LOAD spatial;")
-        for corte_meta in self.meta["cortes"]:
-            corte = corte_meta["corte"]
-            d = (FUENTE / corte / "parquet").as_posix()
-            fc = self.cortes[corte]
+        con.execute("LOAD spatial; SET geometry_always_xy = true;")
+        for localidad in CORTES_ESPERADOS:
+            meta = self.meta if localidad == "AGUASCA" else cargar_meta(localidad)
+            cfg = build_data.CIUDADES[localidad]
+            for corte_meta in meta["cortes"]:
+                corte = corte_meta["corte"]
+                d = (FUENTE_RAIZ / localidad / corte / "parquet").as_posix()
+                fc = (
+                    self.cortes[corte]
+                    if localidad == "AGUASCA"
+                    else cargar_corte(corte, localidad)
+                )
 
-            # capas: nombres, colores y activo iguales a la fuente
-            capas_src = {
-                r[0]: {"nombre": r[1], "color": str(r[2]), "activo": bool(r[3])}
-                for r in con.execute(
-                    "SELECT layer, nombre, color, activo FROM read_parquet(?)",
-                    [f"{d}/capas.parquet"],
-                ).fetchall()
-            }
-            capas_gen = {
-                c["layer"]: {"nombre": c["nombre"], "color": c["color"], "activo": c["activo"]}
-                for c in corte_meta["capas"]
-            }
-            self.assertEqual(capas_gen, capas_src, f"capas distintas en corte {corte}")
-
-            # años desde capas.corte_txt
-            anio_src = con.execute(
-                "SELECT DISTINCT corte_txt FROM read_parquet(?)", [f"{d}/capas.parquet"]
-            ).fetchone()[0]
-            self.assertEqual(corte_meta["anio"], str(anio_src))
-
-            esperado = {}
-
-            def sumar(layer, fam, n=1):
-                k = (layer, fam)
-                esperado[k] = esperado.get(k, 0) + n
-
-            excluidos = 0
-            for layer, n in con.execute(
-                "SELECT layer, count(*) FROM read_parquet(?) GROUP BY 1", [f"{d}/poligonos.parquet"]
-            ).fetchall():
-                sumar(layer, "Polygon", n)
-            for tabla in ("polilineas", "lineas", "arcos"):
-                ruta = FUENTE / corte / "parquet" / f"{tabla}.parquet"
-                if not ruta.is_file():
-                    continue
-                if tabla == "polilineas":
-                    filas = con.execute(
-                        """SELECT layer, n_vertices, ST_XMin(geometry), ST_YMin(geometry), ST_XMax(geometry), ST_YMax(geometry)
-                           FROM read_parquet(?)""", [ruta.as_posix()]
+                # capas: nombres, colores y activo iguales a la fuente
+                capas_src = {
+                    r[0]: {"nombre": r[1], "color": str(r[2]), "activo": bool(r[3])}
+                    for r in con.execute(
+                        "SELECT layer, nombre, color, activo FROM read_parquet(?)",
+                        [f"{d}/capas.parquet"],
                     ).fetchall()
-                    for layer, nv, x0, y0, x1, y1 in filas:
-                        if build_data.es_simbolo_polilinea(layer, nv, x0, y0, x1, y1):
-                            excluidos += 1
-                            continue
-                        sumar(layer, "Line")
-                elif tabla == "arcos":
-                    filas = con.execute(
-                        "SELECT layer, cuadro_x, cuadro_y FROM read_parquet(?)", [ruta.as_posix()]
-                    ).fetchall()
-                    for layer, cx, cy in filas:
-                        if build_data.es_simbolo_arco(layer, cx, cy):
-                            excluidos += 1
-                            continue
-                        sumar(layer, "Line")
+                }
+                capas_gen = {
+                    c["layer"]: {"nombre": c["nombre"], "color": c["color"], "activo": c["activo"]}
+                    for c in corte_meta["capas"]
+                }
+                self.assertEqual(capas_gen, capas_src, f"capas distintas en {localidad}/{corte}")
+
+                # años desde capas.corte_txt
+                anio_src = con.execute(
+                    "SELECT DISTINCT corte_txt FROM read_parquet(?)", [f"{d}/capas.parquet"]
+                ).fetchone()[0]
+                self.assertEqual(corte_meta["anio"], str(anio_src))
+
+                esperado = {}
+
+                def sumar(layer, fam, n=1):
+                    k = (layer, fam)
+                    esperado[k] = esperado.get(k, 0) + n
+
+                excluidos_simbolo = 0
+                excluidos_titulo = 0
+                for layer, n in con.execute(
+                    "SELECT layer, count(*) FROM read_parquet(?) GROUP BY 1",
+                    [f"{d}/poligonos.parquet"],
+                ).fetchall():
+                    sumar(layer, "Polygon", n)
+                for tabla in ("polilineas", "lineas", "arcos"):
+                    ruta = FUENTE_RAIZ / localidad / corte / "parquet" / f"{tabla}.parquet"
+                    if not ruta.is_file():
+                        continue
+                    if tabla in ("polilineas", "lineas"):
+                        npoints = "n_vertices" if tabla == "polilineas" else "ST_NPoints(geometry)"
+                        filas = con.execute(
+                            f"""SELECT layer, {npoints}, ST_XMin(geometry), ST_YMin(geometry),
+                                       ST_XMax(geometry), ST_YMax(geometry)
+                                FROM read_parquet(?)""",
+                            [ruta.as_posix()],
+                        ).fetchall()
+                        for layer, nv, x0, y0, x1, y1 in filas:
+                            if build_data.es_simbolo_polilinea(layer, nv, x0, y0, x1, y1, cfg):
+                                excluidos_simbolo += 1
+                                continue
+                            sumar(layer, "Line")
+                    else:
+                        filas = con.execute(
+                            "SELECT layer, cuadro_x, cuadro_y FROM read_parquet(?)",
+                            [ruta.as_posix()],
+                        ).fetchall()
+                        for layer, cx, cy in filas:
+                            if build_data.es_simbolo_arco(layer, cx, cy, cfg):
+                                excluidos_simbolo += 1
+                                continue
+                            sumar(layer, "Line")
+                for tabla in ("rasgos", "textos"):
+                    ruta = FUENTE_RAIZ / localidad / corte / "parquet" / f"{tabla}.parquet"
+                    if not ruta.is_file():
+                        continue
+                    if tabla == "textos":
+                        filas = con.execute(
+                            "SELECT layer, count(*) FROM read_parquet(?) GROUP BY 1", [ruta.as_posix()]
+                        ).fetchall()
+                        for layer, n in filas:
+                            if layer == "012":
+                                excluidos_titulo += n
+                                continue
+                            sumar(layer, "Point", n)
+                    else:
+                        for layer, n in con.execute(
+                            "SELECT layer, count(*) FROM read_parquet(?) GROUP BY 1", [ruta.as_posix()]
+                        ).fetchall():
+                            sumar(layer, "Point", n)
+
+                if localidad == "MEXICALI":
+                    simbolo_esperado = 0
+                elif localidad == "LAPAZ":
+                    simbolo_esperado = 0 if corte == "04" else 15
                 else:
-                    for layer, n in con.execute(
-                        "SELECT layer, count(*) FROM read_parquet(?) GROUP BY 1", [ruta.as_posix()]
-                    ).fetchall():
-                        sumar(layer, "Line", n)
-            for tabla in ("rasgos", "textos"):
-                ruta = FUENTE / corte / "parquet" / f"{tabla}.parquet"
-                if not ruta.is_file():
-                    continue
-                if tabla == "textos":
+                    simbolo_esperado = 15
+                titulo_esperado = {
+                    "AGUASCA": lambda c: 3 if c == "02" else 2,
+                    "MEXICALI": lambda c: 2,
+                    "LAPAZ": lambda c: 2,
+                    "CAMPECHE": lambda c: 1,
+                    "SALTILLO": lambda c: 1,
+                }[localidad](corte)
+                self.assertEqual(
+                    excluidos_simbolo, simbolo_esperado,
+                    f"símbolo decorativo en {localidad}/{corte}",
+                )
+                self.assertEqual(
+                    excluidos_titulo, titulo_esperado,
+                    f"textos de título en {localidad}/{corte}",
+                )
+
+                ruta_b = FUENTE_RAIZ / localidad / corte / "parquet" / "bloques_texto.parquet"
+                if ruta_b.is_file():
                     filas = con.execute(
-                        "SELECT layer, count(*) FROM read_parquet(?) GROUP BY 1", [ruta.as_posix()]
+                        f"""SELECT layer, count(*) FROM read_parquet('{ruta_b.as_posix()}') WHERE
+                            (act_tex1 AND coalesce(cadena1, '') <> '') OR
+                            (act_tex2 AND coalesce(cadena2, '') <> '') OR
+                            (act_tex3 AND coalesce(cadena3, '') <> '') OR
+                            (act_tex4 AND coalesce(cadena4, '') <> '') OR
+                            (act_tex5 AND coalesce(cadena5, '') <> '') GROUP BY 1"""
                     ).fetchall()
                     for layer, n in filas:
-                        if layer == "012":
-                            excluidos += n
-                            continue
                         sumar(layer, "Point", n)
-                else:
-                    for layer, n in con.execute(
-                        "SELECT layer, count(*) FROM read_parquet(?) GROUP BY 1", [ruta.as_posix()]
-                    ).fetchall():
-                        sumar(layer, "Point", n)
-            # 13 polilíneas + 2 arcos del símbolo decorativo + textos del título (3 en 1625, 2 en el resto)
-            self.assertEqual(excluidos, 13 + 2 + (3 if corte == "02" else 2), f"exclusiones en corte {corte}")
-            ruta_b = FUENTE / corte / "parquet" / "bloques_texto.parquet"
-            if ruta_b.is_file():
-                filas = con.execute(
-                    f"""SELECT layer, count(*) FROM read_parquet('{ruta_b.as_posix()}') WHERE
-                        (act_tex1 AND coalesce(cadena1, '') <> '') OR
-                        (act_tex2 AND coalesce(cadena2, '') <> '') OR
-                        (act_tex3 AND coalesce(cadena3, '') <> '') OR
-                        (act_tex4 AND coalesce(cadena4, '') <> '') OR
-                        (act_tex5 AND coalesce(cadena5, '') <> '') GROUP BY 1"""
-                ).fetchall()
-                for layer, n in filas:
-                    sumar(layer, "Point", n)
 
-            generado = {}
-            for f in fc["features"]:
-                layer = f["properties"]["layer"]
-                tipo = f["geometry"]["type"]
-                fam = "Polygon" if tipo.startswith("Polygon") else ("Line" if "Line" in tipo else "Point")
-                generado[(layer, fam)] = generado.get((layer, fam), 0) + 1
-                self.assertIn(layer, capas_src, f"layer {layer} no está en capas del corte {corte}")
+                generado = {}
+                for f in fc["features"]:
+                    layer = f["properties"]["layer"]
+                    tipo = f["geometry"]["type"]
+                    fam = "Polygon" if tipo.startswith("Polygon") else ("Line" if "Line" in tipo else "Point")
+                    generado[(layer, fam)] = generado.get((layer, fam), 0) + 1
+                    self.assertIn(layer, capas_src, f"layer {layer} no está en capas de {localidad}/{corte}")
 
-            self.assertEqual(generado, esperado, f"conteos distintos en corte {corte}")
+                self.assertEqual(generado, esperado, f"conteos distintos en {localidad}/{corte}")
 
-            # stats y área de polígonos
-            areas_src = {
-                r[0]: float(r[1] or 0)
-                for r in con.execute(
-                    "SELECT layer, sum(ST_Area(geometry)) / 10000.0 FROM read_parquet(?) GROUP BY 1",
-                    [f"{d}/poligonos.parquet"],
-                ).fetchall()
-            }
-            for layer, st in corte_meta["stats"].items():
-                n_pol = esperado.get((layer, "Polygon"), 0)
-                n_line = esperado.get((layer, "Line"), 0)
-                n_point = esperado.get((layer, "Point"), 0)
-                self.assertEqual(st["n_pol"], n_pol, f"n_pol {layer} corte {corte}")
-                self.assertEqual(st["n_line"], n_line, f"n_line {layer} corte {corte}")
-                self.assertEqual(st["n_point"], n_point, f"n_point {layer} corte {corte}")
-                self.assertEqual(st["n"], n_pol + n_line + n_point)
-                self.assertAlmostEqual(st["area_ha"], round(areas_src.get(layer, 0.0), 1), places=1)
+                # stats y área de polígonos
+                areas_src = {
+                    r[0]: float(r[1] or 0)
+                    for r in con.execute(
+                        "SELECT layer, sum(ST_Area(geometry)) / 10000.0 FROM read_parquet(?) GROUP BY 1",
+                        [f"{d}/poligonos.parquet"],
+                    ).fetchall()
+                }
+                for layer, st in corte_meta["stats"].items():
+                    n_pol = esperado.get((layer, "Polygon"), 0)
+                    n_line = esperado.get((layer, "Line"), 0)
+                    n_point = esperado.get((layer, "Point"), 0)
+                    self.assertEqual(st["n_pol"], n_pol, f"n_pol {layer} {localidad}/{corte}")
+                    self.assertEqual(st["n_line"], n_line, f"n_line {layer} {localidad}/{corte}")
+                    self.assertEqual(st["n_point"], n_point, f"n_point {layer} {localidad}/{corte}")
+                    self.assertEqual(st["n"], n_pol + n_line + n_point)
+                    self.assertAlmostEqual(st["area_ha"], round(areas_src.get(layer, 0.0), 1), places=1)
 
-            self.assertEqual(corte_meta["stats"]["012"]["area_ha"], round(areas_src["012"], 1))
+                self.assertEqual(corte_meta["stats"]["012"]["area_ha"], round(areas_src["012"], 1))
 
 
 if __name__ == "__main__":
