@@ -83,6 +83,7 @@ export interface DatosEdificios {
   positions: Float32Array;
   normals: Float32Array;
   colors: Float32Array;
+  cajas: Float32Array;
   cantidadManzanas: number;
   cantidadEdificios: number;
   cantidadTriangulos: number;
@@ -92,9 +93,6 @@ export interface DatosEdificios {
   escalaMercator: number;
   epoca: EpocaEdificios;
 }
-
-export type DatosPrisma = DatosEdificios;
-export type OpcionesPrismas = OpcionesEdificios;
 
 export function esFeaturePoligono(feature: Feature): feature is FeaturePoligono {
   return feature.geometry.type === "Polygon" || feature.geometry.type === "MultiPolygon";
@@ -371,7 +369,9 @@ function crearLotes(poligono: PoligonoLocal, hashBase: number, estilo: EstiloEpo
     }
   }
   if (lotes.length === 0) {
-    // Manzanas muy irregulares o angostas: un solo volumen con la huella original.
+    // Sin huecos, una huella irregular aún puede extruirse completa; con huecos
+    // se omite para no tapar el patio o pasaje interior.
+    if (poligono.huecos.length > 0) return [];
     lotes.push({ anillo: poligono.exterior.map((p) => [p[0], p[1]] as PuntoLocal) });
   }
   return lotes;
@@ -562,6 +562,7 @@ export function construirEdificiosSimulados(
   const positions: number[] = [];
   const normals: number[] = [];
   const colors: number[] = [];
+  const cajas: number[] = [];
   let cantidadManzanas = 0;
   let cantidadEdificios = 0;
   let alturaMin = Infinity;
@@ -573,11 +574,12 @@ export function construirEdificiosSimulados(
     poligonos.forEach((poligono, indicePoligono) => {
       const preparado = prepararPoligono(poligono, origen);
       if (!preparado) return;
-      cantidadManzanas++;
       const hashBase = hashTexto(
         `${semilla}:${feature.properties.num_id ?? ""}:${indiceFeature}:${indicePoligono}`,
       );
       const lotes = crearLotes(preparado, hashBase, estilo);
+      if (!lotes.length) return;
+      cantidadManzanas++;
 
       lotes.forEach((lote, indiceLote) => {
         const anillo = lote.anillo;
@@ -617,9 +619,11 @@ export function construirEdificiosSimulados(
           ? Math.min(2.4, Math.max(1, Math.min(anchoLote, fondoLote) * 0.18)) * factor
           : 0;
         const alturaTotal = alturaParedes + alturaTecho;
+        const zFondo =
+          alturaParedes > 0 && opciones.elevacionBase
+            ? base - PROFUNDIDAD_CIMENTACION_M * Math.min(1, factor)
+            : base;
         if (alturaParedes > 0) {
-          const zFondo =
-            opciones.elevacionBase ? base - PROFUNDIDAD_CIMENTACION_M * Math.min(1, factor) : base;
           agregarParedes(
             positions,
             normals,
@@ -653,6 +657,17 @@ export function construirEdificiosSimulados(
             centroLocal,
           );
         }
+        let minX = Infinity;
+        let minY = Infinity;
+        let maxX = -Infinity;
+        let maxY = -Infinity;
+        for (const [x, y] of anillo) {
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+        cajas.push(minX, minY, zFondo, maxX, maxY, base + alturaTotal);
         cantidadEdificios++;
         if (alturaTotal < alturaMin) alturaMin = alturaTotal;
         if (alturaTotal > alturaMax) alturaMax = alturaTotal;
@@ -665,6 +680,7 @@ export function construirEdificiosSimulados(
     positions: new Float32Array(positions),
     normals: new Float32Array(normals),
     colors: new Float32Array(colors),
+    cajas: new Float32Array(cajas),
     cantidadManzanas,
     cantidadEdificios,
     cantidadTriangulos: positions.length / 9,

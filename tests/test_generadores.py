@@ -16,7 +16,7 @@ class TestGeneradores(unittest.TestCase):
             import build_context
             import build_data
         except ImportError as err:
-            raise unittest.SkipTest(f"faltan dependencias de build: {err}")
+            raise RuntimeError(f"faltan dependencias de build: {err}") from err
         cls.bc = build_context
         cls.bd = build_data
         cls.bi = build_ciudades
@@ -179,6 +179,51 @@ class TestGeneradores(unittest.TestCase):
             self.assertEqual((ter["ancho"], ter["alto"]), (9, 9))
             self.assertEqual(len(ter["elevaciones"]), 81)
             self.assertEqual(list(base.glob(".data-*")), [])
+
+    def test_cli_de_contexto_requiere_out(self):
+        argv = sys.argv
+        try:
+            sys.argv = ["build_context.py"]
+            with self.assertRaises(SystemExit):
+                self.bc.main()
+        finally:
+            sys.argv = argv
+
+    def test_mosaico_falla_si_falta_cobertura(self):
+        import numpy as np
+        import rasterio
+        from rasterio.transform import from_origin
+
+        bounds = [[25.3, -101.08], [25.5, -100.9]]
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            cache = base / "cache"
+            cache.mkdir()
+            out = base / "data"
+            out.mkdir()
+            (out / "meta.json").write_text('{"bounds": []}', encoding="utf-8")
+            for lon0, tag, ancho in [(-102, "W102", 10), (-100.5, "W101", 10)]:
+                with rasterio.open(
+                    cache / f"copernicus_N25_{tag}.tif",
+                    "w",
+                    driver="GTiff",
+                    height=20,
+                    width=ancho,
+                    count=1,
+                    dtype="float32",
+                    crs="EPSG:4326",
+                    transform=from_origin(lon0, 26, 0.05, 0.05),
+                ) as dst:
+                    dst.write(np.full((20, ancho), 2000.0, dtype="float32"), 1)
+            with self.assertRaises(self.bc.ErrorCoberturaDem):
+                self.bc.construir_contexto(
+                    out,
+                    bounds,
+                    cache,
+                    pad=0.05,
+                    factores=(1.0,),
+                    grid_terreno=9,
+                )
 
     def test_construir_contexto_con_mosaico_de_dos_tiles(self):
         import numpy as np

@@ -30,6 +30,40 @@ class TestPublicacion(unittest.TestCase):
             self.assertFalse(staging.exists())
             self.assertEqual(list(base.glob(".data-old-*")), [])
 
+    def test_publica_ciudad_anidada_sin_staging_dentro_de_public(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            out = base / "public" / "data" / "AGUASCA"
+            out.mkdir(parents=True)
+            (out / "meta.json").write_text('{"localidad":"AGUASCA"}', encoding="utf-8")
+
+            staging = crear_staging(out)
+            self.assertEqual(staging.parent, base)
+            self.assertFalse(str(staging).startswith(str(base / "public")))
+            (staging / "terreno.json").write_text("{}", encoding="utf-8")
+            publicar_directorio(staging, out)
+
+            self.assertEqual(
+                sorted(p.name for p in out.iterdir()),
+                ["meta.json", "terreno.json"],
+            )
+            self.assertEqual(list((base / "public" / "data").glob(".*")), [])
+            self.assertEqual(list(base.glob(".AGUASCA-old-*")), [])
+
+    def test_recupera_backup_si_quedo_sin_directorio(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            out = base / "public" / "data" / "AGUASCA"
+            backup = base / ".AGUASCA-old-999"
+            backup.mkdir(parents=True)
+            (backup / "meta.json").write_text('{"localidad":"AGUASCA"}', encoding="utf-8")
+
+            staging = crear_staging(out)
+            self.assertEqual(staging.parent, base)
+            self.assertTrue((out / "meta.json").is_file())
+            self.assertFalse(backup.exists())
+            self.assertTrue((staging / "meta.json").is_file())
+
     def test_si_falla_el_reemplazo_conserva_el_directorio_anterior(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)

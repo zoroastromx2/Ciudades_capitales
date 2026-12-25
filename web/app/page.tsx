@@ -48,12 +48,30 @@ export default function Home() {
   const [seleccion, setSeleccion] = useState<string | null>(null);
 
   const cacheRef = useRef(new Map<string, FeatureCollection>());
+  const enVueloRef = useRef(new Map<string, Promise<FeatureCollection>>());
+  const abortoCiudadRef = useRef<AbortController | null>(null);
+  const abortoCorteRef = useRef<AbortController | null>(null);
   const tokenRef = useRef(0);
   const ciudadTokenRef = useRef(0);
   const corteActualRef = useRef(0);
   const ciudadActualRef = useRef("");
 
+  const precargarCorte = useCallback((localidad: string, corte: string) => {
+    const clave = `${localidad}:${corte}`;
+    const existente = enVueloRef.current.get(clave);
+    if (existente) return existente;
+    const promesa = cargarCorte(localidad, corte).finally(() => {
+      enVueloRef.current.delete(clave);
+    });
+    enVueloRef.current.set(clave, promesa);
+    return promesa;
+  }, []);
+
   const cargarCiudad = useCallback(async (id: string): Promise<boolean> => {
+    abortoCiudadRef.current?.abort();
+    abortoCorteRef.current?.abort();
+    const controller = new AbortController();
+    abortoCiudadRef.current = controller;
     const token = ++ciudadTokenRef.current;
     tokenRef.current++;
     setCargando(true);
@@ -64,13 +82,13 @@ export default function Home() {
     setSeleccion(null);
     try {
       const [m, h, t] = await Promise.all([
-        cargarMeta(id),
-        cargarHillshade(id),
-        cargarTerreno(id),
+        cargarMeta(id, controller.signal),
+        cargarHillshade(id, controller.signal),
+        cargarTerreno(id, controller.signal),
       ]);
       if (token !== ciudadTokenRef.current) return false;
       const primero = m.cortes[0];
-      const fc = await cargarCorte(id, primero.corte);
+      const fc = await cargarCorte(id, primero.corte, controller.signal);
       if (token !== ciudadTokenRef.current) return false;
       cacheRef.current = new Map([[primero.corte, fc]]);
       ciudadActualRef.current = id;
@@ -88,7 +106,7 @@ export default function Home() {
       setCargando(false);
       const vecino = m.cortes[1];
       if (vecino) {
-        cargarCorte(id, vecino.corte)
+        precargarCorte(id, vecino.corte)
           .then((datosVecino) => {
             if (
               ciudadActualRef.current === id &&
@@ -108,8 +126,10 @@ export default function Home() {
       );
       setCargando(false);
       return false;
+    } finally {
+      if (abortoCiudadRef.current === controller) abortoCiudadRef.current = null;
     }
-  }, []);
+  }, [precargarCorte]);
 
   useEffect(() => {
     let cancelado = false;
@@ -130,6 +150,8 @@ export default function Home() {
     void iniciar();
     return () => {
       cancelado = true;
+      abortoCiudadRef.current?.abort();
+      abortoCorteRef.current?.abort();
       invalidar(ciudadTokenRef);
       invalidar(tokenRef);
     };
@@ -150,13 +172,20 @@ export default function Home() {
     const objetivo = metaUsada.cortes[indice];
     if (!objetivo) return false;
     const localidad = metaUsada.localidad;
+    abortoCorteRef.current?.abort();
+    const controller = new AbortController();
+    abortoCorteRef.current = controller;
     const token = ++tokenRef.current;
     setIndiceSlider(indice);
     setCargando(true);
     try {
       let fc = cacheRef.current.get(objetivo.corte);
       if (!fc) {
-        fc = await cargarCorte(localidad, objetivo.corte);
+        const clave = `${localidad}:${objetivo.corte}`;
+        const enVuelo = enVueloRef.current.get(clave);
+        fc = enVuelo
+          ? await enVuelo
+          : await cargarCorte(localidad, objetivo.corte, controller.signal);
         if (token !== tokenRef.current) return false;
         cacheRef.current.set(objetivo.corte, fc);
       }
@@ -173,7 +202,7 @@ export default function Home() {
       for (const vecino of [indice + 1, indice - 1]) {
         const c = metaUsada.cortes[vecino];
         if (c && !cacheRef.current.has(c.corte)) {
-          cargarCorte(localidad, c.corte)
+          precargarCorte(localidad, c.corte)
             .then((datosVecino) => {
               if (
                 ciudadActualRef.current === localidad &&
@@ -193,8 +222,10 @@ export default function Home() {
       setReproduciendo(false);
       setCargando(false);
       return false;
+    } finally {
+      if (abortoCorteRef.current === controller) abortoCorteRef.current = null;
     }
-  }, [podarCache]);
+  }, [podarCache, precargarCorte]);
 
   useEffect(() => {
     if (!reproduciendo || !meta || cargando) return;
@@ -207,6 +238,14 @@ export default function Home() {
     }, 1200);
     return () => window.clearTimeout(id);
   }, [reproduciendo, cargando, idx, meta, irACorte]);
+
+  useEffect(() => {
+    if (!meta) return;
+    const corte = meta.cortes[idx];
+    document.title = corte
+      ? `${corte.titulo || meta.ciudad} · ${meta.ciudad} · SIHCA`
+      : `SIHCA · ${meta.ciudad}`;
+  }, [meta, idx]);
 
   if (!meta) {
     return (

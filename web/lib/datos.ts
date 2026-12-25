@@ -14,13 +14,20 @@ function esNumero(valor: unknown): valor is number {
   return typeof valor === "number" && Number.isFinite(valor);
 }
 
+function esEnteroPositivo(valor: unknown): valor is number {
+  return typeof valor === "number" && Number.isInteger(valor) && valor > 0;
+}
+
 function esBounds(valor: unknown): boolean {
   return (
     Array.isArray(valor) &&
     valor.length === 2 &&
     valor.every(
       (p) => Array.isArray(p) && p.length === 2 && p.every(esNumero),
-    )
+    ) &&
+    (valor as number[][]).every((p) => p[1] >= -180 && p[1] <= 180 && p[0] >= -90 && p[0] <= 90) &&
+    (valor[0] as number[])[0] < (valor[1] as number[])[0] &&
+    (valor[0] as number[])[1] < (valor[1] as number[])[1]
   );
 }
 
@@ -57,15 +64,30 @@ function esGeometria(valor: unknown): boolean {
 }
 
 export function esHillshadeMeta(valor: unknown): valor is HillshadeMeta {
-  return (
-    esObjeto(valor) &&
-    esBounds(valor.bounds) &&
-    Array.isArray(valor.variantes) &&
-    valor.variantes.every(
+  if (
+    !esObjeto(valor) ||
+    typeof valor.fuente !== "string" ||
+    !esBounds(valor.bounds) ||
+    !Array.isArray(valor.variantes) ||
+    valor.variantes.length === 0 ||
+    !valor.variantes.every(
       (v) =>
         esObjeto(v) &&
         esNumero(v.factor) &&
         (v.url === null || typeof v.url === "string"),
+    )
+  ) {
+    return false;
+  }
+  return (
+    valor.variantes.some((v) => esObjeto(v) && v.factor === 0 && v.url === null) &&
+    valor.variantes.some(
+      (v) =>
+        esObjeto(v) &&
+        esNumero(v.factor) &&
+        Math.abs(v.factor - 1) < 1e-6 &&
+        typeof v.url === "string" &&
+        v.url.length > 0,
     )
   );
 }
@@ -73,11 +95,13 @@ export function esHillshadeMeta(valor: unknown): valor is HillshadeMeta {
 export function esTerrenoDem(valor: unknown): valor is TerrenoDem {
   return (
     esObjeto(valor) &&
+    typeof valor.fuente === "string" &&
     esBounds(valor.bounds) &&
+    esEnteroPositivo(valor.ancho) &&
+    esEnteroPositivo(valor.alto) &&
     Array.isArray(valor.elevaciones) &&
+    valor.elevaciones.length === valor.ancho * valor.alto &&
     valor.elevaciones.every(esNumero) &&
-    esNumero(valor.ancho) &&
-    esNumero(valor.alto) &&
     esNumero(valor.elevacionBase)
   );
 }
@@ -91,11 +115,25 @@ async function pedirJson<T>(ruta: string, signal?: AbortSignal): Promise<T> {
   return (await respuesta.json()) as T;
 }
 
+function esStatsValidas(valor: unknown): boolean {
+  if (!esObjeto(valor)) return false;
+  return Object.values(valor).every(
+    (st) =>
+      esObjeto(st) &&
+      esNumero(st.n) &&
+      esNumero(st.n_pol) &&
+      esNumero(st.n_line) &&
+      esNumero(st.n_point) &&
+      esNumero(st.area_ha),
+  );
+}
+
 function esCorteMeta(valor: unknown): boolean {
   return (
     esObjeto(valor) &&
     typeof valor.corte === "string" &&
     typeof valor.anio === "string" &&
+    typeof valor.titulo === "string" &&
     Array.isArray(valor.capas) &&
     valor.capas.every(
       (c) =>
@@ -104,7 +142,7 @@ function esCorteMeta(valor: unknown): boolean {
         typeof c.nombre === "string" &&
         typeof c.color === "string",
     ) &&
-    esObjeto(valor.stats)
+    esStatsValidas(valor.stats)
   );
 }
 
@@ -113,10 +151,19 @@ export function esMeta(valor: unknown): valor is Meta {
     esObjeto(valor) &&
     typeof valor.ciudad === "string" &&
     typeof valor.localidad === "string" &&
+    typeof valor.crs_origen === "string" &&
     esBounds(valor.bounds) &&
     Array.isArray(valor.cortes) &&
     valor.cortes.length > 0 &&
-    valor.cortes.every(esCorteMeta)
+    valor.cortes.every(esCorteMeta) &&
+    Array.isArray(valor.capas) &&
+    valor.capas.every(
+      (c) =>
+        esObjeto(c) &&
+        typeof c.layer === "string" &&
+        typeof c.nombre === "string" &&
+        typeof c.color === "string",
+    )
   );
 }
 
@@ -136,11 +183,22 @@ export function esFeatureCollection(valor: unknown): valor is FeatureCollection 
 }
 
 export function esCiudades(valor: unknown): valor is CiudadResumen[] {
-  return (
-    Array.isArray(valor) &&
-    valor.length > 0 &&
-    valor.every((c) => esObjeto(c) && typeof c.id === "string" && typeof c.nombre === "string")
-  );
+  if (!Array.isArray(valor) || valor.length === 0) return false;
+  const ids = new Set<string>();
+  return valor.every((c) => {
+    if (
+      !esObjeto(c) ||
+      typeof c.id !== "string" ||
+      !c.id ||
+      typeof c.nombre !== "string" ||
+      !c.nombre ||
+      ids.has(c.id)
+    ) {
+      return false;
+    }
+    ids.add(c.id);
+    return true;
+  });
 }
 
 export async function cargarCiudades(signal?: AbortSignal): Promise<CiudadResumen[]> {

@@ -26,6 +26,7 @@ export class CapaManzanas3D implements CustomLayerInterface {
   private mesh?: THREE.Mesh;
   private material?: THREE.MeshLambertMaterial;
   private geometria?: THREE.BufferGeometry;
+  private cajas?: Float32Array;
   private terrenoMesh?: THREE.Mesh;
   private materialTerreno?: THREE.MeshBasicMaterial;
   private geometriaTerreno?: THREE.BufferGeometry;
@@ -202,6 +203,7 @@ export class CapaManzanas3D implements CustomLayerInterface {
     geometria.setAttribute("color", new THREE.BufferAttribute(datos.colors, 3));
     geometria.computeBoundingSphere();
     this.geometria = geometria;
+    this.cajas = datos.cajas;
     this.mesh.geometry = geometria;
     this.mesh.visible = true;
     this.map?.triggerRepaint();
@@ -307,6 +309,7 @@ export class CapaManzanas3D implements CustomLayerInterface {
       this.geometria.dispose();
       this.geometria = undefined;
     }
+    this.cajas = undefined;
     this.mesh.geometry = new THREE.BufferGeometry();
   }
 
@@ -352,6 +355,69 @@ export class CapaManzanas3D implements CustomLayerInterface {
     raycaster.ray.origin.copy(p0);
     raycaster.ray.direction.copy(p1).sub(p0).normalize();
     this.mesh.updateMatrixWorld(true);
+    if (this.cajas && this.cajas.length > 0) {
+      const inversa = new THREE.Matrix4().copy(this.mesh.matrixWorld).invert();
+      const origen = raycaster.ray.origin.clone().applyMatrix4(inversa);
+      const direccion = raycaster.ray.direction.clone().transformDirection(inversa);
+      const cs = this.cajas;
+      for (let i = 0; i + 5 < cs.length; i += 6) {
+        if (
+          rayoIntersecaCaja(
+            origen.x,
+            origen.y,
+            origen.z,
+            direccion.x,
+            direccion.y,
+            direccion.z,
+            cs[i],
+            cs[i + 1],
+            cs[i + 2],
+            cs[i + 3],
+            cs[i + 4],
+            cs[i + 5],
+          )
+        ) {
+          return true;
+        }
+      }
+      return false;
+    }
     return raycaster.intersectObject(this.mesh, false).length > 0;
   }
+}
+
+function rayoIntersecaCaja(
+  ox: number,
+  oy: number,
+  oz: number,
+  dx: number,
+  dy: number,
+  dz: number,
+  minX: number,
+  minY: number,
+  minZ: number,
+  maxX: number,
+  maxY: number,
+  maxZ: number,
+): boolean {
+  let tmin = 0;
+  let tmax = Infinity;
+  const ejes: [number, number, number, number][] = [
+    [ox, dx, minX, maxX],
+    [oy, dy, minY, maxY],
+    [oz, dz, minZ, maxZ],
+  ];
+  for (const [o, d, min, max] of ejes) {
+    if (Math.abs(d) < 1e-12) {
+      if (o < min || o > max) return false;
+      continue;
+    }
+    let t1 = (min - o) / d;
+    let t2 = (max - o) / d;
+    if (t1 > t2) [t1, t2] = [t2, t1];
+    if (t1 > tmin) tmin = t1;
+    if (t2 < tmax) tmax = t2;
+    if (tmin > tmax) return false;
+  }
+  return tmax >= 0;
 }

@@ -4,8 +4,9 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "SIHCA · Manzanas 3D de Aguascalientes",
-  description: "Crecimiento urbano histórico de Aguascalientes en 3D (1575–1993)",
+  title: "SIHCA · Ciudades históricas en 3D",
+  description:
+    "Crecimiento urbano histórico en 3D de Aguascalientes, Baja California, Baja California Sur, Campeche y Coahuila.",
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {

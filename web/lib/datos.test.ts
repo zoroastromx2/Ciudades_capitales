@@ -45,6 +45,52 @@ describe("validación de datos", () => {
     ).toBe(true);
     expect(esTerrenoDem({ ancho: 2 })).toBe(false);
     expect(esTerrenoDem({ ancho: 2, alto: 2, elevacionBase: 1, elevaciones: "x" })).toBe(false);
+    expect(
+      esTerrenoDem({
+        fuente: "Copernicus",
+        bounds: [
+          [21.76, -102.4],
+          [21.99, -102.18],
+        ],
+        ancho: 2,
+        alto: 2,
+        elevacionBase: 1868,
+        elevaciones: [1800, 1801],
+      }),
+    ).toBe(false);
+    expect(
+      esTerrenoDem({
+        fuente: "Copernicus",
+        bounds: [
+          [21.99, -102.4],
+          [21.76, -102.18],
+        ],
+        ancho: 2,
+        alto: 2,
+        elevacionBase: 1868,
+        elevaciones: [1800, 1801, 1802, 1803],
+      }),
+    ).toBe(false);
+    expect(
+      esHillshadeMeta({
+        fuente: "Copernicus DEM GLO-30 (ESA)",
+        bounds: [
+          [21.76, -102.4],
+          [21.99, -102.18],
+        ],
+        variantes: [],
+      }),
+    ).toBe(false);
+    expect(
+      esHillshadeMeta({
+        fuente: "Copernicus DEM GLO-30 (ESA)",
+        bounds: [
+          [21.76, -102.4],
+          [21.99, -102.18],
+        ],
+        variantes: [{ factor: 0, url: null }],
+      }),
+    ).toBe(false);
   });
 
   it("valida meta y colecciones de features", () => {
@@ -71,6 +117,10 @@ describe("validación de datos", () => {
     expect(esMeta({ ...meta, cortes: [{ ...corte, capas: "x" }] })).toBe(false);
     expect(esMeta({ ...meta, bounds: [[], []] })).toBe(false);
     expect(esMeta({ ...meta, bounds: [[21.8, "x"], [22, -102.2]] })).toBe(false);
+    expect(esMeta({ ...meta, bounds: [[22, -102.4], [21.8, -102.2]] })).toBe(false);
+    expect(esMeta({ ...meta, cortes: [{ ...corte, titulo: {} }] })).toBe(false);
+    expect(esMeta({ ...meta, cortes: [{ ...corte, stats: { "012": { n: "x" } } }] })).toBe(false);
+    expect(esMeta({ ...meta, crs_origen: 123 })).toBe(false);
     expect(esMeta(null)).toBe(false);
 
     const feature = {
@@ -111,6 +161,12 @@ describe("validación de datos", () => {
     ).toBe(true);
     expect(esCiudades([])).toBe(false);
     expect(esCiudades([{ id: "AGUASCA" }])).toBe(false);
+    expect(
+      esCiudades([
+        { id: "AGUASCA", nombre: "Aguascalientes" },
+        { id: "AGUASCA", nombre: "Otra" },
+      ]),
+    ).toBe(false);
     expect(esCiudades("AGUASCA")).toBe(false);
   });
 });

@@ -1,7 +1,6 @@
 export type LonLat = [number, number];
 
 export const RADIO_TIERRA_M = 6378137;
-export const ALTURA_UNIFORME_M = 150;
 export const EXAGERACION_MIN = 0;
 export const EXAGERACION_MAX = 0.5;
 export const EXAGERACION_DEFECTO = 0.1;
@@ -24,10 +23,6 @@ export function limitarExageracion(valor: number): number {
   return Math.min(EXAGERACION_MAX, Math.max(EXAGERACION_MIN, valor));
 }
 
-export function alturaVisualManzana(exageracion = EXAGERACION_DEFECTO): number {
-  return ALTURA_UNIFORME_M * limitarExageracion(exageracion);
-}
-
 export function aMetrosLocales(
   lon: number,
   lat: number,
@@ -46,16 +41,4 @@ export function metrosLocalesALonLat(x: number, y: number, origen: LonLat): LonL
     origen[0] + x / (METROS_POR_GRADO_LON_ECUADOR * cosLat),
     origen[1] - y / METROS_POR_GRADO_LAT,
   ];
-}
-
-export function areaAnilloM2(anillo: LonLat[], origen: LonLat): number {
-  if (anillo.length < 3) return 0;
-  let suma = 0;
-  for (let i = 0; i < anillo.length; i++) {
-    const [x1, y1] = aMetrosLocales(anillo[i][0], anillo[i][1], origen);
-    const siguiente = anillo[(i + 1) % anillo.length];
-    const [x2, y2] = aMetrosLocales(siguiente[0], siguiente[1], origen);
-    suma += x1 * y2 - x2 * y1;
-  }
-  return Math.abs(suma) / 2;
 }

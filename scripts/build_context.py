@@ -21,6 +21,10 @@ from rasterio.windows import transform as wtransform
 from publicacion import crear_staging, publicar_directorio
 
 
+class ErrorCoberturaDem(RuntimeError):
+    """El mosaico de tiles no cubre todo el recorte solicitado."""
+
+
 def _tile_dem_por_indice(lat0: int, lon0: int) -> tuple[str, str]:
     lat_tag = f"N{lat0:02d}" if lat0 >= 0 else f"S{abs(lat0):02d}"
     lon_tag = f"E{lon0:03d}" if lon0 >= 0 else f"W{abs(lon0):03d}"
@@ -136,7 +140,7 @@ def _construir_en_directorio(
             fila_s = math.floor(su / res_y + 1e-6)
             ancho = col1 - col0
             alto = fila_n - fila_s
-            datos = np.zeros((alto, ancho), dtype="float64")
+            datos = np.full((alto, ancho), np.nan, dtype="float64")
             for src in fuentes:
                 x0 = round(src.bounds.left / res_x) - col0
                 x1 = x0 + src.width
@@ -148,6 +152,8 @@ def _construir_en_directorio(
                     continue
                 ventana = Window(dx0 - x0, dy0 - y0, dx1 - dx0, dy1 - dy0)
                 datos[dy0:dy1, dx0:dx1] = src.read(1, window=ventana).astype("float64")
+            if np.isnan(datos).any():
+                raise ErrorCoberturaDem("Los tiles DEM no cubren todo el recorte solicitado")
             w_local = col0 * res_x
             e_local = col1 * res_x
             n_local = fila_n * res_y
@@ -160,6 +166,8 @@ def _construir_en_directorio(
 
     try:
         z, trans, w, s, e, n = leer_dem()
+    except ErrorCoberturaDem:
+        raise
     except Exception:
         for ruta in tiles:
             ruta.unlink(missing_ok=True)
@@ -281,7 +289,7 @@ def construir_contexto(
 
 def main() -> None:
     ap = argparse.ArgumentParser(description="Genera variantes de hillshade y terreno 3D para el sitio SIHCA")
-    ap.add_argument("--out", type=Path, default=Path("web/public/data"))
+    ap.add_argument("--out", type=Path, required=True, help="Carpeta de una ciudad (con meta.json)")
     ap.add_argument("--cache", type=Path, default=Path(tempfile.gettempdir()) / "sihca_contexto")
     ap.add_argument("--exag-base", type=float, default=4.0)
     ap.add_argument("--factores", default="0.5,1,1.5,2")

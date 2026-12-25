@@ -3,7 +3,6 @@ import http.server
 import json
 import os
 import shutil
-import socket
 import subprocess
 import tempfile
 import threading
@@ -42,17 +41,13 @@ CHROME = encontrar_chrome()
 
 class ServidorEstatico:
     def __init__(self, directorio: Path):
-        s = socket.socket()
-        s.bind(("127.0.0.1", 0))
-        self.puerto = s.getsockname()[1]
-        s.close()
-
         class Handler(http.server.SimpleHTTPRequestHandler):
             def log_message(self, *_args):
                 pass
 
         handler = functools.partial(Handler, directory=str(directorio))
-        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", self.puerto), handler)
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        self.puerto = self.server.server_address[1]
         self.hilo = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.hilo.start()
 
@@ -73,11 +68,9 @@ class SesionNavegador:
         blocked_urls: tuple[str, ...] = ("*tile.openstreetmap.org/*",),
     ):
         self.perfil = tempfile.TemporaryDirectory(prefix="sihca-chrome-", ignore_cleanup_errors=True)
-        s = socket.socket()
-        s.bind(("127.0.0.1", 0))
-        self.puerto = s.getsockname()[1]
-        s.close()
+        self.archivo_puerto = Path(self.perfil.name) / "DevToolsActivePort"
         self.stderr_path = Path(self.perfil.name) / "chrome-stderr.log"
+        self.puerto = None
         with open(self.stderr_path, "wb") as errfile:
             self.proc = subprocess.Popen(
                 [
@@ -91,7 +84,7 @@ class SesionNavegador:
                     "--no-default-browser-check",
                     "--hide-scrollbars",
                     "--remote-debugging-address=127.0.0.1",
-                    f"--remote-debugging-port={self.puerto}",
+                    "--remote-debugging-port=0",
                     "--remote-allow-origins=*",
                     f"--user-data-dir={self.perfil.name}",
                     "--window-size=1440,900",
@@ -108,13 +101,18 @@ class SesionNavegador:
         while time.monotonic() < limite:
             restante = max(0.1, min(0.5, limite - time.monotonic()))
             try:
-                with urllib.request.urlopen(f"http://127.0.0.1:{self.puerto}/json", timeout=restante) as r:
-                    paginas = [t for t in json.load(r) if t.get("type") == "page"]
-                if paginas:
-                    self.ws = websocket.create_connection(paginas[0]["webSocketDebuggerUrl"], timeout=10)
-                    break
+                if self.archivo_puerto.is_file():
+                    self.puerto = int(
+                        self.archivo_puerto.read_text(encoding="utf-8").splitlines()[0]
+                    )
+                    with urllib.request.urlopen(f"http://127.0.0.1:{self.puerto}/json", timeout=restante) as r:
+                        paginas = [t for t in json.load(r) if t.get("type") == "page"]
+                    if paginas:
+                        self.ws = websocket.create_connection(paginas[0]["webSocketDebuggerUrl"], timeout=10)
+                        break
             except Exception:
-                time.sleep(min(0.2, max(0.0, limite - time.monotonic())))
+                pass
+            time.sleep(min(0.2, max(0.0, limite - time.monotonic())))
         if self.ws is None:
             detalle = ""
             try:
@@ -194,6 +192,14 @@ class SesionNavegador:
               el.dispatchEvent(new Event('change', {{bubbles: true}}));
             }})()"""
         )
+
+    def click_en(self, x, y):
+        for tipo in ("mouseMoved", "mousePressed", "mouseReleased"):
+            parametros = {"type": tipo, "x": x, "y": y, "button": "left", "clickCount": 1}
+            if tipo == "mouseMoved":
+                parametros.pop("button")
+                parametros.pop("clickCount")
+            self.send("Input.dispatchMouseEvent", parametros)
 
     def errores_js(self):
         salida = []
@@ -281,6 +287,18 @@ class TestNavegador(unittest.TestCase):
             f"Number(document.getElementById('mapa').dataset.edificios) > {edificiosInicial}",
             timeout=10,
         )
+        mapaRect = s.eval(
+            "(() => { const r = document.getElementById('mapa').getBoundingClientRect(); "
+            "return [r.left, r.top, r.width, r.height]; })()"
+        )
+        encontrado = False
+        for fx, fy in ((0.5, 0.5), (0.45, 0.45), (0.55, 0.55), (0.4, 0.55), (0.6, 0.45)):
+            s.click_en(mapaRect[0] + mapaRect[2] * fx, mapaRect[1] + mapaRect[3] * fy)
+            s.pump(0.15)
+            if s.eval("document.getElementById('seleccion')?.textContent.includes('Manzana') || false"):
+                encontrado = True
+                break
+        self.assertTrue(encontrado, "el click sobre un edificio debe seleccionar Manzana")
 
         # Panel de capas: solo Manzana activa por defecto; activar capas dibuja vectores y etiquetas
         self.assertEqual(s.eval("document.querySelectorAll('#capas input[type=checkbox]').length"), 55)
@@ -380,6 +398,24 @@ class TestNavegador(unittest.TestCase):
         s.eval("document.getElementById('btn-play').click()")
         self.assertIn("Reproducir", s.eval("document.getElementById('btn-play').textContent"))
 
+        # El pie con atribuciones y aviso de simulación sigue visible en móvil.
+        s.send(
+            "Emulation.setDeviceMetricsOverride",
+            {"width": 390, "height": 844, "deviceScaleFactor": 1, "mobile": True},
+        )
+        s.pump(0.2)
+        self.assertTrue(
+            s.eval(
+                "getComputedStyle(document.querySelector('.pie')).display !== 'none' "
+                "&& document.querySelector('.pie').getBoundingClientRect().height > 0"
+            )
+        )
+        self.assertIn(
+            "simulación ilustrativa",
+            s.eval("document.querySelector('.pie').textContent").lower(),
+        )
+        s.send("Emulation.clearDeviceMetricsOverride")
+
         self.assertEqual(s.errores_js(), [])
 
     def test_cambio_de_ciudad_a_baja_california(self):
@@ -395,6 +431,7 @@ class TestNavegador(unittest.TestCase):
         self.assertEqual(s.eval("document.getElementById('selector-ciudad').value"), "MEXICALI")
         self.assertEqual(s.eval("document.getElementById('resumen-manzanas').textContent"), "39")
         self.assertIn("Baja California", s.eval("document.getElementById('mapa').getAttribute('aria-label')"))
+        self.assertIn("Baja California", s.eval("document.title"))
         self.assertEqual(s.eval("document.querySelectorAll('#capas input[type=checkbox]').length"), 7)
         s.esperar(
             "document.getElementById('mapa').dataset.terreno === 'visible' "

@@ -423,13 +423,19 @@ export default function Mapa3D({
         ? (lon: number, lat: number) =>
             (muestrearElevacion(terreno, lon, lat) - terreno.elevacionBase) * factorBase
         : undefined;
-    const edificios = construirEdificiosSimulados(
-      datos.features,
-      { origen, exageracion, anio, elevacionBase },
-      `${meta.localidad}:${anio}`,
-    );
-    capa.setDatos(edificios);
-    if (contenedor) contenedor.dataset.edificios = String(edificios.cantidadEdificios);
+    const id = window.setTimeout(() => {
+      if (!listoRef.current || capaRef.current !== capa) return;
+      const edificios = construirEdificiosSimulados(
+        datos.features,
+        { origen, exageracion, anio, elevacionBase },
+        `${meta.localidad}:${anio}`,
+      );
+      capa.setDatos(edificios);
+      if (contenedorRef.current) {
+        contenedorRef.current.dataset.edificios = String(edificios.cantidadEdificios);
+      }
+    }, 40);
+    return () => window.clearTimeout(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [datos, exageracion, factorRelieve, mostrarMapaBase, relieve, terreno, listo, mostrarManzanas, anio, meta.localidad]);
 

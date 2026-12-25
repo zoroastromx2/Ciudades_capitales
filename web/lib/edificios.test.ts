@@ -98,6 +98,8 @@ describe("edificios simulados", () => {
     expect(datos.cantidadEdificios).toBeGreaterThanOrEqual(6);
     expect(datos.cantidadEdificios).toBeLessThanOrEqual(9);
     expect(datos.cantidadTriangulos).toBe(datos.positions.length / 9);
+    expect(datos.cajas.length).toBe(datos.cantidadEdificios * 6);
+    expect(Array.from(datos.cajas).every(Number.isFinite)).toBe(true);
     expect(Array.from(datos.positions).every(Number.isFinite)).toBe(true);
 
     const [x0, y0] = aMetrosLocales(origen[0], origen[1], origen);
@@ -243,6 +245,33 @@ describe("edificios simulados", () => {
     expect(datos.cantidadManzanas).toBe(3);
     expect(datos.cantidadEdificios).toBeGreaterThanOrEqual(3);
     expect(Array.from(datos.positions).every(Number.isFinite)).toBe(true);
+
+    const anular: Feature = {
+      type: "Feature",
+      properties: { layer: "012", num_id: 12 },
+      geometry: {
+        type: "Polygon",
+        coordinates: [
+          [
+            [lon, lat],
+            [lon + 0.001, lat],
+            [lon + 0.001, lat + 0.001],
+            [lon, lat + 0.001],
+            [lon, lat],
+          ],
+          [
+            [lon + 0.00005, lat + 0.00005],
+            [lon + 0.00095, lat + 0.00005],
+            [lon + 0.00095, lat + 0.00095],
+            [lon + 0.00005, lat + 0.00095],
+            [lon + 0.00005, lat + 0.00005],
+          ],
+        ],
+      },
+    };
+    const conHueco = construirEdificiosSimulados([anular], opciones(1993), "hueco");
+    expect(conHueco.cantidadEdificios).toBe(0);
+    expect(conHueco.positions.length).toBe(0);
 
     const vacio: FeatureCollection = { type: "FeatureCollection", features: [] };
     const sinDatos = construirEdificiosSimulados(vacio.features, opciones(1993), "vacio");

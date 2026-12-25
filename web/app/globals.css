@@ -479,5 +479,8 @@ input:focus-visible {
 
   .cabecera h1 { font-size: 24px; }
   .anio { font-size: 38px; }
-  .pie { display: none; }
+  .pie {
+    font-size: 10px;
+    padding: 6px 0 10px;
+  }
 }

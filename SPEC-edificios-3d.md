@@ -104,8 +104,7 @@ python -m unittest discover -s tests -v
 web/lib/
   edificios.ts             # nuevo: generador determinista de edificios simulados + geometría/atributos
   edificios.test.ts        # pruebas Vitest de huellas, alturas, determinismo y límites
-  prismas.ts               # se conserva/adapta para construir volúmenes; puede delegar a edificios.ts
-  capa3d.ts                # materiales, shader de fachadas, sombras, dispose
+  capa3d.ts                # materiales, selección por cajas, dispose
   terreno.ts               # sin cambio de algoritmo; malla 257×257
 web/components/
   Mapa3D.tsx               # pasa opciones de calidad, dataset de conteos para pruebas
@@ -143,7 +142,7 @@ export function construirEdificiosSimulados(
 ## Testing Strategy
 
 - **Vitest (`edificios.test.ts`):** determinismo con misma semilla; huellas dentro del polígono y sin solapes entre lotes; manejo de huecos/MultiPolygon/degenerados; rangos de pisos por año; exageración 0 solo cubiertas; base siguiendo el DEM; límites de conteo/triángulos en un conjunto sintético grande.
-- **Vitest existentes:** actualizar pruebas que asumen altura uniforme/color gris si cambian contratos de `prismas.ts`.
+- **Vitest existentes:** actualizar las pruebas que asumían altura uniforme/color gris.
 - **Datos (`test_data.py`):** `terreno.json` 257×257 por ciudad, rangos y bounds; peso total de `web/public` < 40 MB; hillshade y fuentes sin cambios.
 - **Navegador (`test_browser.py`):** comprobar que `mapa.dataset.edificios` > 0 y crece con el corte; toggle de `capa-012` oculta/muestra edificios; cambio de corte/ciudad y reproducción sin errores JS; relieve/mapa base/WebGL fallback siguen funcionando; sin peticiones de relieve externas (bloquear URLs fuera del sitio salvo OSM).
 - **Manual:** revisar capturas en 3D de al menos Aguascalientes 1993 y Saltillo 1993; verificar que no hay edificios fuera de manzanas ni parpadeo; recorrer todos los cortes dos veces sin crecimiento de memoria evidente.

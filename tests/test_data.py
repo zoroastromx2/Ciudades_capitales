@@ -117,7 +117,7 @@ class TestDatosGenerados(unittest.TestCase):
             "app/page.tsx", "app/layout.tsx", "app/globals.css",
             "components/Mapa3D.tsx", "components/PanelCortes.tsx",
             "lib/capa3d.ts", "lib/capas.ts", "lib/capasVectoriales.ts", "lib/datos.ts",
-            "lib/edificios.ts", "lib/etiquetas.ts", "lib/mercator.ts", "lib/prismas.ts",
+            "lib/edificios.ts", "lib/etiquetas.ts", "lib/mercator.ts",
             "lib/terreno.ts", "lib/tipos.ts",
             "public/maplibre-gl-worker.js",
         ]:

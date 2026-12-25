@@ -9,16 +9,38 @@ from pathlib import Path
 
 
 def _base_staging(out_dir: Path) -> Path:
+    """Directorio temporal fuera de todo ancestro llamado public."""
     base = out_dir.parent
-    if base.name == "public":
-        base = base.parent
+    padre = base
+    while padre.name != "public" and padre != padre.parent:
+        padre = padre.parent
+    if padre.name == "public":
+        base = padre.parent
     base.mkdir(parents=True, exist_ok=True)
     return base
+
+
+def recuperar_backup(out_dir: Path) -> Path | None:
+    """Si un proceso anterior dejó out_dir ausente y un backup, lo restaura."""
+    out_dir = out_dir.resolve()
+    base = _base_staging(out_dir)
+    if out_dir.exists():
+        return None
+    backups = sorted(base.glob(f".{out_dir.name}-old-*"), key=lambda p: p.stat().st_mtime, reverse=True)
+    if not backups:
+        return None
+    out_dir.parent.mkdir(parents=True, exist_ok=True)
+    os.replace(backups[0], out_dir)
+    for sobrante in base.glob(f".{out_dir.name}-old-*"):
+        if sobrante.exists():
+            shutil.rmtree(sobrante, ignore_errors=True)
+    return out_dir
 
 
 def crear_staging(out_dir: Path) -> Path:
     """Crea una copia de trabajo fuera de public/ para editar sin tocar el sitio."""
     out_dir = out_dir.resolve()
+    recuperar_backup(out_dir)
     base = _base_staging(out_dir)
     staging = Path(tempfile.mkdtemp(prefix=f".{out_dir.name}-build-", dir=base))
     if out_dir.exists():
