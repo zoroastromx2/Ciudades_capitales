@@ -269,6 +269,13 @@ class TestNavegador(unittest.TestCase):
         s = self.sesion
         s.esperar("document.getElementById('titulo-corte')?.textContent === 'Villa de la Asunción'", timeout=12)
         s.esperar("document.querySelectorAll('canvas.maplibregl-canvas').length === 1")
+        self.assertTrue(
+            s.eval(
+                "!!document.querySelector('.atmosfera') "
+                "&& getComputedStyle(document.querySelector('.atmosfera')).pointerEvents === 'none' "
+                "&& getComputedStyle(document.querySelector('.atmosfera')).backgroundImage.includes('gradient')"
+            )
+        )
         s.esperar("Number(document.getElementById('mapa').dataset.edificios) > 0")
         edificiosInicial = int(s.eval("document.getElementById('mapa').dataset.edificios"))
         self.assertEqual(s.eval("document.getElementById('anio').textContent"), "1575")

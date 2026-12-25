@@ -14,6 +14,42 @@ export interface InfoCuadroEtiquetas {
   escalaMercator: number;
 }
 
+function mejorarFachadas(material: THREE.MeshLambertMaterial): void {
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        "varying vec3 vViewPosition;",
+        "varying vec3 vViewPosition;\nvarying vec3 vPosLocal;\nvarying vec3 vNormalLocal;",
+      )
+      .replace(
+        "#include <begin_vertex>",
+        "#include <begin_vertex>\nvPosLocal = position;\nvNormalLocal = normal;",
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        "#include <common>",
+        "#include <common>\nvarying vec3 vPosLocal;\nvarying vec3 vNormalLocal;",
+      )
+      .replace(
+        "#include <color_fragment>",
+        `#include <color_fragment>
+        float esPared = 1.0 - smoothstep(0.35, 0.65, abs(vNormalLocal.z));
+        if (esPared > 0.01) {
+          float coordH = abs(vNormalLocal.x) > abs(vNormalLocal.y) ? vPosLocal.y : vPosLocal.x;
+          float h = fract(coordH / 2.8);
+          float v = fract(vPosLocal.z / 3.0);
+          float ventana = step(0.26, h) * step(h, 0.74) * step(0.30, v) * step(v, 0.74);
+          float marco = step(0.20, h) * step(h, 0.80) * step(0.25, v) * step(v, 0.79);
+          float luz = 0.85 + 0.15 * sin(vPosLocal.x * 0.37 + vPosLocal.y * 0.29 + vPosLocal.z * 0.21);
+          vec3 vidrio = vec3(0.075, 0.115, 0.135) * luz;
+          diffuseColor.rgb = mix(diffuseColor.rgb, vidrio, ventana * 0.82);
+          diffuseColor.rgb *= 1.0 - 0.12 * marco * (1.0 - ventana);
+        }`,
+      );
+  };
+  material.customProgramCacheKey = () => "sihca-fachadas-v1";
+}
+
 export class CapaManzanas3D implements CustomLayerInterface {
   readonly id = "manzanas-3d";
   readonly type = "custom" as const;
@@ -27,8 +63,11 @@ export class CapaManzanas3D implements CustomLayerInterface {
   private material?: THREE.MeshLambertMaterial;
   private geometria?: THREE.BufferGeometry;
   private cajas?: Float32Array;
+  private sol?: THREE.DirectionalLight;
   private terrenoMesh?: THREE.Mesh;
   private materialTerreno?: THREE.MeshBasicMaterial;
+  private sombraTerrenoMesh?: THREE.Mesh;
+  private materialSombraTerreno?: THREE.ShadowMaterial;
   private geometriaTerreno?: THREE.BufferGeometry;
   private rellenosMesh?: THREE.Mesh;
   private materialRellenos?: THREE.MeshBasicMaterial;
@@ -45,18 +84,27 @@ export class CapaManzanas3D implements CustomLayerInterface {
   private factorTerreno = 1;
   private origenMercator?: [number, number];
   private escalaMercator = 1;
+  private sombrasSucias = true;
+  private sombraClave = "";
+  private radioSombra = 0;
 
   onAdd(map: MapLibreMap, gl: WebGL2RenderingContext): void {
     this.map = map;
     this.camera = new THREE.Camera();
     this.scene = new THREE.Scene();
 
-    const ambiente = new THREE.AmbientLight(0xffffff, 1.4);
-    const sol = new THREE.DirectionalLight(0xffffff, 2.4);
-    sol.position.set(-0.6, -0.8, 1.2);
-    const relleno = new THREE.DirectionalLight(0xfff1df, 0.7);
+    const ambiente = new THREE.AmbientLight(0xfff8ec, 1.15);
+    const sol = new THREE.DirectionalLight(0xfff2db, 2.4);
+    sol.castShadow = true;
+    sol.shadow.mapSize.set(1024, 1024);
+    sol.shadow.camera.near = 1;
+    sol.shadow.camera.far = 9000;
+    sol.shadow.bias = -0.0005;
+    sol.shadow.normalBias = 0.8;
+    this.sol = sol;
+    const relleno = new THREE.DirectionalLight(0xffead2, 0.55);
     relleno.position.set(0.8, 0.8, 0.4);
-    this.scene.add(ambiente, sol, relleno);
+    this.scene.add(ambiente, sol, sol.target, relleno);
 
     this.renderer = new THREE.WebGLRenderer({
       canvas: map.getCanvas(),
@@ -64,6 +112,10 @@ export class CapaManzanas3D implements CustomLayerInterface {
       antialias: true,
     });
     this.renderer.autoClear = false;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.shadowMap.autoUpdate = false;
+    this.sombrasSucias = true;
 
     this.materialTerreno = new THREE.MeshBasicMaterial({
       side: THREE.DoubleSide,
@@ -74,12 +126,30 @@ export class CapaManzanas3D implements CustomLayerInterface {
     this.terrenoMesh.visible = false;
     this.scene.add(this.terrenoMesh);
 
+    this.materialSombraTerreno = new THREE.ShadowMaterial({
+      color: 0x22303a,
+      opacity: 0.24,
+      transparent: true,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
+    });
+    this.sombraTerrenoMesh = new THREE.Mesh(new THREE.BufferGeometry(), this.materialSombraTerreno);
+    this.sombraTerrenoMesh.frustumCulled = false;
+    this.sombraTerrenoMesh.receiveShadow = true;
+    this.sombraTerrenoMesh.visible = false;
+    this.scene.add(this.sombraTerrenoMesh);
+
     this.material = new THREE.MeshLambertMaterial({
       vertexColors: true,
       side: THREE.DoubleSide,
     });
+    mejorarFachadas(this.material);
     this.mesh = new THREE.Mesh(new THREE.BufferGeometry(), this.material);
     this.mesh.frustumCulled = false;
+    this.mesh.castShadow = true;
+    this.mesh.receiveShadow = true;
     // Oculto hasta tener geometría con normales: compilar el material con la geometría vacía
     // deja el programa en FLAT_SHADED (normales por derivadas) y produce ruido al extruir.
     this.mesh.visible = false;
@@ -130,12 +200,18 @@ export class CapaManzanas3D implements CustomLayerInterface {
         this.terrenoMesh.scale.set(escalaXY, escalaXY, this.factorTerreno);
         this.terrenoMesh.updateMatrixWorld(true);
       }
+      if (this.sombraTerrenoMesh) {
+        this.sombraTerrenoMesh.position.set(px, py, 0);
+        this.sombraTerrenoMesh.scale.set(escalaXY, escalaXY, this.factorTerreno);
+        this.sombraTerrenoMesh.updateMatrixWorld(true);
+      }
       for (const malla of [this.rellenosMesh, this.lineasMesh]) {
         if (!malla) continue;
         malla.position.set(px, py, 0);
         malla.scale.set(escalaXY, escalaXY, 1);
         malla.updateMatrixWorld(true);
       }
+      this.actualizarSol(px, py, escalaXY);
     }
     this.camera.projectionMatrix.fromArray(Array.from(options.modelViewProjectionMatrix));
     this.camera.projectionMatrixInverse.copy(this.camera.projectionMatrix).invert();
@@ -164,16 +240,20 @@ export class CapaManzanas3D implements CustomLayerInterface {
     this.aplicarTexturaTerreno(null);
     this.material?.dispose();
     this.materialTerreno?.dispose();
+    this.materialSombraTerreno?.dispose();
     this.materialRellenos?.dispose();
     this.materialLineas?.dispose();
     this.renderer?.dispose();
     this.mesh = undefined;
     this.terrenoMesh = undefined;
+    this.sombraTerrenoMesh = undefined;
     this.rellenosMesh = undefined;
     this.lineasMesh = undefined;
     this.renderer = undefined;
+    this.sol = undefined;
     this.material = undefined;
     this.materialTerreno = undefined;
+    this.materialSombraTerreno = undefined;
     this.materialRellenos = undefined;
     this.materialLineas = undefined;
     this.alRenderizar = undefined;
@@ -206,6 +286,7 @@ export class CapaManzanas3D implements CustomLayerInterface {
     this.cajas = datos.cajas;
     this.mesh.geometry = geometria;
     this.mesh.visible = true;
+    this.sombrasSucias = true;
     this.map?.triggerRepaint();
   }
 
@@ -214,6 +295,7 @@ export class CapaManzanas3D implements CustomLayerInterface {
     if (!this.terrenoMesh) return;
     if (!datos) {
       this.terrenoMesh.visible = false;
+      if (this.sombraTerrenoMesh) this.sombraTerrenoMesh.visible = false;
       this.map?.triggerRepaint();
       return;
     }
@@ -226,6 +308,8 @@ export class CapaManzanas3D implements CustomLayerInterface {
     geometria.computeBoundingSphere();
     this.geometriaTerreno = geometria;
     this.terrenoMesh.geometry = geometria;
+    if (this.sombraTerrenoMesh) this.sombraTerrenoMesh.geometry = geometria;
+    this.sombrasSucias = true;
     this.map?.triggerRepaint();
   }
 
@@ -260,6 +344,10 @@ export class CapaManzanas3D implements CustomLayerInterface {
     if (this.terrenoMesh) {
       this.terrenoMesh.visible = visible && !!this.geometriaTerreno;
     }
+    if (this.sombraTerrenoMesh) {
+      this.sombraTerrenoMesh.visible = visible && !!this.geometriaTerreno;
+    }
+    this.sombrasSucias = true;
     this.map?.triggerRepaint();
   }
 
@@ -310,6 +398,7 @@ export class CapaManzanas3D implements CustomLayerInterface {
       this.geometria = undefined;
     }
     this.cajas = undefined;
+    this.sombrasSucias = true;
     this.mesh.geometry = new THREE.BufferGeometry();
   }
 
@@ -320,6 +409,41 @@ export class CapaManzanas3D implements CustomLayerInterface {
       this.geometriaTerreno = undefined;
     }
     this.terrenoMesh.geometry = new THREE.BufferGeometry();
+    if (this.sombraTerrenoMesh) {
+      this.sombraTerrenoMesh.geometry = new THREE.BufferGeometry();
+    }
+    this.sombrasSucias = true;
+  }
+
+  private actualizarSol(px: number, py: number, escalaXY: number): void {
+    const sol = this.sol;
+    if (!sol) return;
+    const contenedor = this.map?.getContainer();
+    const ancho = contenedor?.clientWidth || 1200;
+    const alto = contenedor?.clientHeight || 800;
+    const radio = Math.max(700, Math.max(ancho, alto) * 0.9);
+    const direccion = new THREE.Vector3(-0.55 * escalaXY, -0.55 * escalaXY, 0.63);
+    if (direccion.lengthSq() < 1e-12) direccion.set(0, 0, 1);
+    direccion.normalize();
+    const centro = new THREE.Vector3(px, py, 30);
+    sol.target.position.copy(centro);
+    sol.position.copy(centro).addScaledVector(direccion, 3500);
+    if (Math.abs(radio - this.radioSombra) > 0.5) {
+      const camara = sol.shadow.camera as THREE.OrthographicCamera;
+      camara.left = -radio;
+      camara.right = radio;
+      camara.top = radio;
+      camara.bottom = -radio;
+      camara.updateProjectionMatrix();
+      this.radioSombra = radio;
+    }
+    sol.target.updateMatrixWorld();
+    const clave = `${px.toFixed(1)}|${py.toFixed(1)}|${escalaXY.toFixed(5)}|${radio.toFixed(0)}`;
+    if (clave !== this.sombraClave || this.sombrasSucias) {
+      this.sombraClave = clave;
+      this.sombrasSucias = false;
+      if (this.renderer) this.renderer.shadowMap.needsUpdate = true;
+    }
   }
 
   private limpiarVectorial(): void {

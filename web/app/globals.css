@@ -394,9 +394,19 @@ input:focus-visible {
 }
 
 #mapa {
-  background: #eee7da;
+  background: #e8e5db;
   inset: 0;
   position: absolute;
+}
+
+.atmosfera {
+  background:
+    linear-gradient(180deg, rgba(211, 228, 232, 0.16) 0%, rgba(255, 251, 242, 0) 40%, rgba(203, 214, 212, 0.2) 100%),
+    radial-gradient(ellipse at 50% 18%, rgba(255, 252, 244, 0) 42%, rgba(190, 213, 223, 0.26) 100%);
+  inset: 0;
+  pointer-events: none;
+  position: absolute;
+  z-index: 0;
 }
 
 #etiquetas-mapa {

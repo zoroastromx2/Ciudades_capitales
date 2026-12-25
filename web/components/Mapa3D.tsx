@@ -201,7 +201,7 @@ export default function Mapa3D({
             {
               id: "fondo",
               type: "background",
-              paint: { "background-color": "#eee7da" },
+              paint: { "background-color": "#e8e5db" },
             },
           ],
         },
@@ -487,6 +487,7 @@ export default function Mapa3D({
   return (
     <>
       <div id="mapa" ref={contenedorRef} role="application" aria-label={`Mapa 3D del crecimiento urbano de ${meta.ciudad}`} />
+      <div className="atmosfera" aria-hidden="true" />
       <div id="etiquetas-mapa" ref={etiquetasContenedorRef} aria-hidden="true" />
     </>
   );

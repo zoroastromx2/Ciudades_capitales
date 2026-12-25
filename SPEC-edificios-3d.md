@@ -1,6 +1,6 @@
 # Spec Delta: Edificios simulados en 3D y relieve — V6
 
-Status: implemented (versión ligera aprobada: edificios simulados por época y relieve 257×257; sombras/cielo/ventanas procedurales quedan diferidos)
+Status: implemented (V6: edificios simulados por época y relieve 257×257; V6.1: sombras solares, bruma y fachadas con ventanas procedurales)
 
 ## Objective
 
@@ -47,8 +47,9 @@ La diferencia clave con Tampico es que SIHCA no tiene huellas ni alturas de edif
 
 ### 2. Escena 3D y calidad visual
 
-- La primera versión ligera conserva la iluminación ambiental + direccional actual y añade la variación de estilos por época, paleta tierra, tejados planos/a dos aguas y edificios de varios volúmenes.
-- Diferido a V6.1: mapa de sombras solar, cielo/bruma y shader de ventanas procedurales; el spec original los mantiene como objetivo visual futuro.
+- Iluminación ambiental + direccional cálida con sol del noroeste, mapa de sombras PCF acotado (1024 px, actualizado solo al mover datos/cámara) que los edificios proyectan y reciben; el terreno recibe sombra con una capa `ShadowMaterial`.
+- Bruma/atmósfera ligera en el mapa (gradiente CSS sobre el lienzo) y fondo cálido.
+- Fachadas con ventanas procedurales mediante shader sobre `MeshLambertMaterial` (sin texturas externas); las cubiertas quedan lisas.
 - Mantener WebGL fallback, botón 3D/2D, reencuadre, etiquetas DOM y drapeado existentes.
 - Pie/atribuciones: añadir “Edificios: simulación ilustrativa a partir de manzanas históricas”.
 
