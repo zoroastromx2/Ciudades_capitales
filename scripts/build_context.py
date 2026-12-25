@@ -93,8 +93,10 @@ def _construir_en_directorio(
     pad: float = 0.05,
     exag_base: float = 4.0,
     factores: tuple[float, ...] = (0.5, 1.0, 1.5, 2.0),
-    grid_terreno: int = 129,
+    grid_terreno: int = 257,
 ) -> None:
+    if grid_terreno < 2:
+        raise SystemExit("La malla del terreno debe tener al menos 2x2")
     lat_min, lon_min = bounds_meta[0]
     lat_max, lon_max = bounds_meta[1]
     oeste, sur = lon_min - pad, lat_min - pad
@@ -257,7 +259,7 @@ def construir_contexto(
     pad: float = 0.05,
     exag_base: float = 4.0,
     factores: tuple[float, ...] = (0.5, 1.0, 1.5, 2.0),
-    grid_terreno: int = 129,
+    grid_terreno: int = 257,
 ) -> None:
     final = out_dir.resolve()
     staging = crear_staging(final)
@@ -283,12 +285,20 @@ def main() -> None:
     ap.add_argument("--cache", type=Path, default=Path(tempfile.gettempdir()) / "sihca_contexto")
     ap.add_argument("--exag-base", type=float, default=4.0)
     ap.add_argument("--factores", default="0.5,1,1.5,2")
+    ap.add_argument("--grid", type=int, default=257, help="Resolución NxN de la malla del terreno")
     args = ap.parse_args()
     factores = tuple(float(x) for x in args.factores.split(",") if x.strip())
     if not factores:
         raise SystemExit("Lista de factores vacía")
     meta = leer_meta(args.out)
-    construir_contexto(args.out, meta["bounds"], args.cache, exag_base=args.exag_base, factores=factores)
+    construir_contexto(
+        args.out,
+        meta["bounds"],
+        args.cache,
+        exag_base=args.exag_base,
+        factores=factores,
+        grid_terreno=args.grid,
+    )
 
 
 if __name__ == "__main__":

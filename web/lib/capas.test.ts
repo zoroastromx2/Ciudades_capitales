@@ -9,7 +9,7 @@ describe("capas", () => {
   });
 
   it("usa gris sólido para manzanas y su color de muestra", () => {
-    expect(COLOR_MANZANA).toBe("#737373");
+    expect(COLOR_MANZANA).toBe("#c9a37a");
     expect(colorMuestraCapa("012", "7")).toBe(COLOR_MANZANA);
     expect(colorMuestraCapa("100", "5")).toBe("#3f8fbd");
     expect(colorLineaCapa("012", "7")).toBe("#4f4f4f");

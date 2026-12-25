@@ -263,6 +263,8 @@ class TestNavegador(unittest.TestCase):
         s = self.sesion
         s.esperar("document.getElementById('titulo-corte')?.textContent === 'Villa de la Asunción'", timeout=12)
         s.esperar("document.querySelectorAll('canvas.maplibregl-canvas').length === 1")
+        s.esperar("Number(document.getElementById('mapa').dataset.edificios) > 0")
+        edificiosInicial = int(s.eval("document.getElementById('mapa').dataset.edificios"))
         self.assertEqual(s.eval("document.getElementById('anio').textContent"), "1575")
         self.assertTrue(s.eval("document.getElementById('chk-relieve').checked"))
         self.assertFalse(s.eval("document.getElementById('chk-mapa-base').checked"))
@@ -275,11 +277,19 @@ class TestNavegador(unittest.TestCase):
         self.assertEqual(s.eval("document.getElementById('titulo-corte').textContent"), "Ciudad de Aguascalientes")
         self.assertEqual(s.eval("document.getElementById('resumen-manzanas').textContent"), "4,933")
         self.assertFalse(s.eval("document.getElementById('estado').classList.contains('visible')"))
+        s.esperar(
+            f"Number(document.getElementById('mapa').dataset.edificios) > {edificiosInicial}",
+            timeout=10,
+        )
 
         # Panel de capas: solo Manzana activa por defecto; activar capas dibuja vectores y etiquetas
         self.assertEqual(s.eval("document.querySelectorAll('#capas input[type=checkbox]').length"), 55)
         self.assertTrue(s.eval("document.getElementById('capa-012').checked"))
         self.assertFalse(s.eval("document.getElementById('capa-100').checked"))
+        s.eval("document.getElementById('capa-012').click()")
+        s.esperar("document.getElementById('mapa').dataset.edificios === '0'")
+        s.eval("document.getElementById('capa-012').click()")
+        s.esperar("Number(document.getElementById('mapa').dataset.edificios) > 0")
         s.eval("document.getElementById('capa-100').click()")
         s.esperar(
             "document.getElementById('capa-100').checked "
@@ -388,7 +398,8 @@ class TestNavegador(unittest.TestCase):
         self.assertEqual(s.eval("document.querySelectorAll('#capas input[type=checkbox]').length"), 7)
         s.esperar(
             "document.getElementById('mapa').dataset.terreno === 'visible' "
-            "&& document.getElementById('mapa').dataset.relieveUrl.endsWith('data/MEXICALI/hillshade.webp')",
+            "&& document.getElementById('mapa').dataset.relieveUrl.endsWith('data/MEXICALI/hillshade.webp') "
+            "&& Number(document.getElementById('mapa').dataset.edificios) > 0",
             timeout=12,
         )
         s.seleccionar("#selector-ciudad", "AGUASCA")
@@ -419,7 +430,8 @@ class TestNavegador(unittest.TestCase):
             self.assertEqual(s.eval("document.getElementById('resumen-manzanas').textContent"), manzanas)
             s.esperar(
                 "document.getElementById('mapa').dataset.terreno === 'visible' "
-                f"&& document.getElementById('mapa').dataset.relieveUrl.endsWith('data/{localidad}/hillshade.webp')",
+                f"&& document.getElementById('mapa').dataset.relieveUrl.endsWith('data/{localidad}/hillshade.webp') "
+                "&& Number(document.getElementById('mapa').dataset.edificios) > 0",
                 timeout=12,
             )
         s.seleccionar("#selector-ciudad", "AGUASCA")

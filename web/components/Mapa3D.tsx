@@ -13,7 +13,7 @@ import {
   type CajaEtiqueta,
   type EtiquetaDato,
 } from "@/lib/etiquetas";
-import { construirPrismasManzanas } from "@/lib/prismas";
+import { construirEdificiosSimulados } from "@/lib/edificios";
 import { construirTerreno, muestrearElevacion } from "@/lib/terreno";
 import type {
   CapaMeta,
@@ -406,9 +406,11 @@ export default function Mapa3D({
 
   useEffect(() => {
     const capa = capaRef.current;
+    const contenedor = contenedorRef.current;
     if (!listoRef.current || !capa) return;
     if (!datos || !mostrarManzanas) {
       capa.setDatos(null);
+      if (contenedor) contenedor.dataset.edificios = "0";
       return;
     }
     const origen: [number, number] = [
@@ -421,10 +423,15 @@ export default function Mapa3D({
         ? (lon: number, lat: number) =>
             (muestrearElevacion(terreno, lon, lat) - terreno.elevacionBase) * factorBase
         : undefined;
-    const prismas = construirPrismasManzanas(datos.features, { origen, exageracion, elevacionBase });
-    capa.setDatos(prismas);
+    const edificios = construirEdificiosSimulados(
+      datos.features,
+      { origen, exageracion, anio, elevacionBase },
+      `${meta.localidad}:${anio}`,
+    );
+    capa.setDatos(edificios);
+    if (contenedor) contenedor.dataset.edificios = String(edificios.cantidadEdificios);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [datos, exageracion, factorRelieve, mostrarMapaBase, relieve, terreno, listo, mostrarManzanas]);
+  }, [datos, exageracion, factorRelieve, mostrarMapaBase, relieve, terreno, listo, mostrarManzanas, anio, meta.localidad]);
 
   useEffect(() => {
     const capa = capaRef.current;

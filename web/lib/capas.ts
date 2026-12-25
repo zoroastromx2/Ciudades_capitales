@@ -6,7 +6,7 @@ export interface PaletaCapa {
   muestra: string;
 }
 
-export const COLOR_MANZANA = "#737373";
+export const COLOR_MANZANA = "#c9a37a";
 
 export const PALETA_CAPAS: Record<string, PaletaCapa> = {
   "7": { relleno: "#c76b43", borde: "#8c462a", linea: "#6f5e50", etiqueta: "#3e3128", muestra: "#c76b43" },

@@ -281,7 +281,7 @@ export default function PanelCortes({
       </section>
 
       <footer className="pie">
-        Histórico: SIHCA · Relieve: Copernicus GLO-30 · Mapa base: © OpenStreetMap contributors
+        Histórico: SIHCA · Edificios: simulación ilustrativa · Relieve: Copernicus GLO-30 · Mapa base: © OpenStreetMap contributors
       </footer>
     </aside>
   );

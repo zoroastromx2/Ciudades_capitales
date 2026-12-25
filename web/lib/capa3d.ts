@@ -1,7 +1,7 @@
 import type { CustomLayerInterface, CustomRenderMethodInput, Map as MapLibreMap } from "maplibre-gl";
 import * as THREE from "three";
 import type { DatosCapasVectoriales } from "./capasVectoriales";
-import type { DatosPrisma } from "./prismas";
+import type { DatosEdificios } from "./edificios";
 import type { DatosTerreno } from "./terreno";
 
 export interface InfoCuadroEtiquetas {
@@ -181,7 +181,7 @@ export class CapaManzanas3D implements CustomLayerInterface {
     this.origenMercator = undefined;
   }
 
-  setDatos(datos: DatosPrisma | null): void {
+  setDatos(datos: DatosEdificios | null): void {
     this.limpiarGeometria();
     if (!this.mesh) return;
     if (!datos) {

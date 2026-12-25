@@ -117,7 +117,8 @@ class TestDatosGenerados(unittest.TestCase):
             "app/page.tsx", "app/layout.tsx", "app/globals.css",
             "components/Mapa3D.tsx", "components/PanelCortes.tsx",
             "lib/capa3d.ts", "lib/capas.ts", "lib/capasVectoriales.ts", "lib/datos.ts",
-            "lib/etiquetas.ts", "lib/mercator.ts", "lib/prismas.ts", "lib/terreno.ts", "lib/tipos.ts",
+            "lib/edificios.ts", "lib/etiquetas.ts", "lib/mercator.ts", "lib/prismas.ts",
+            "lib/terreno.ts", "lib/tipos.ts",
             "public/maplibre-gl-worker.js",
         ]:
             self.assertTrue((WEB / rel).is_file(), f"falta web/{rel}")
@@ -249,8 +250,10 @@ class TestDatosGenerados(unittest.TestCase):
         ):
             self.assertIn(ident, panel)
         self.assertIn("construirTerreno", mapa)
+        self.assertIn("construirEdificiosSimulados", mapa)
         self.assertIn("construirCapasVectoriales", mapa)
         self.assertIn("construirEtiquetas", mapa)
+        self.assertIn("simulación ilustrativa", panel)
         self.assertIn("etiquetas-mapa", mapa)
         self.assertIn("setCapasVectoriales", (WEB / "lib" / "capa3d.ts").read_text(encoding="utf-8"))
         self.assertNotIn("chk-actualidad", panel)
@@ -262,7 +265,7 @@ class TestDatosGenerados(unittest.TestCase):
             peso = sum(p.stat().st_size for p in (DATA / localidad).rglob("*") if p.is_file())
             self.assertLess(peso, 12 * 1024 * 1024, f"{localidad} pesa {peso / 1048576:.2f} MB")
         total = sum(p.stat().st_size for p in (WEB / "public").rglob("*") if p.is_file())
-        self.assertLess(total, 36 * 1024 * 1024, f"web/public pesa {total / 1048576:.2f} MB")
+        self.assertLess(total, 40 * 1024 * 1024, f"web/public pesa {total / 1048576:.2f} MB")
 
     def test_etiquetas_y_angulo_en_grados(self):
         fc01 = self.cortes["01"]
@@ -357,9 +360,9 @@ class TestDatosGenerados(unittest.TestCase):
             carpeta = DATA / localidad
             hill = json.loads((carpeta / "hillshade.json").read_text(encoding="utf-8"))
             ter = json.loads((carpeta / "terreno.json").read_text(encoding="utf-8"))
-            self.assertEqual(ter["ancho"], 129)
-            self.assertEqual(ter["alto"], 129)
-            self.assertEqual(len(ter["elevaciones"]), 129 * 129)
+            self.assertEqual(ter["ancho"], 257)
+            self.assertEqual(ter["alto"], 257)
+            self.assertEqual(len(ter["elevaciones"]), 257 * 257)
             self.assertEqual(ter["bounds"], hill["bounds"])
             self.assertTrue(all(isinstance(v, int) for v in ter["elevaciones"]))
             self.assertEqual(ter["elevacionMin"], min(ter["elevaciones"]))
