@@ -12,12 +12,14 @@ class TestGeneradores(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         try:
+            import build_ciudades
             import build_context
             import build_data
         except ImportError as err:
             raise unittest.SkipTest(f"faltan dependencias de build: {err}")
         cls.bc = build_context
         cls.bd = build_data
+        cls.bi = build_ciudades
 
     def test_construir_titulo(self):
         lineas = [
@@ -59,6 +61,44 @@ class TestGeneradores(unittest.TestCase):
         self.assertEqual(self.bd.grados(1234), 123.4)
         self.assertEqual(self.bd.grados(3600), 360.0)
         self.assertEqual(self.bd.grados(None), 0.0)
+
+    def test_simbolos_config_por_ciudad(self):
+        cfg = self.bd.CIUDADES["MEXICALI"]
+        self.assertFalse(self.bd.es_simbolo_arco("012", 0, 0, cfg))
+        self.assertFalse(self.bd.es_simbolo_polilinea("012", 2, 634000, 3614000, 634100, 3614100, cfg))
+
+    def test_indice_de_ciudades(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            for localidad, nombre in [("MEXICALI", "Baja California"), ("AGUASCA", "Aguascalientes")]:
+                (out / localidad).mkdir()
+                (out / localidad / "meta.json").write_text(
+                    json.dumps({"ciudad": nombre, "localidad": localidad}), encoding="utf-8"
+                )
+            (out / "no-ciudad").mkdir()
+            argv = sys.argv
+            try:
+                sys.argv = ["build_ciudades.py", "--out", str(out)]
+                self.bi.main()
+            finally:
+                sys.argv = argv
+            indice = json.loads((out / "ciudades.json").read_text(encoding="utf-8"))
+            self.assertEqual(
+                indice,
+                [
+                    {"id": "AGUASCA", "nombre": "Aguascalientes"},
+                    {"id": "MEXICALI", "nombre": "Baja California"},
+                ],
+            )
+            (out / "MEXICALI" / "meta.json").write_text(
+                json.dumps({"ciudad": "Baja California", "localidad": "OTRA"}), encoding="utf-8"
+            )
+            try:
+                sys.argv = ["build_ciudades.py", "--out", str(out)]
+                with self.assertRaises(SystemExit):
+                    self.bi.main()
+            finally:
+                sys.argv = argv
 
     def test_redondear_coords(self):
         red = self.bd.redondear_coords([[-102.12345678, 21.98765432], [1, 2]])

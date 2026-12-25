@@ -23,6 +23,10 @@ CIUDADES = {
         "simbolo_arcos": ((771543.6494426727, 2429638.6216011047), (772572.3507509232, 2429719.29120636)),
         "simbolo_polilinea_bbox": (771200.0, 2428200.0, 772900.0, 2429700.0),
     },
+    "MEXICALI": {
+        "nombre": "Baja California",
+        "simbolo_arcos": (),
+    },
 }
 TITULO_LAYER = "012"
 CONECTORES_TITULO = {"de", "del", "la", "las", "los", "y"}
@@ -35,15 +39,16 @@ def es_simbolo_arco(layer, cuadro_x, cuadro_y, cfg=None) -> bool:
         return False
     return any(
         abs(float(cuadro_x) - cx) < 0.5 and abs(float(cuadro_y) - cy) < 0.5
-        for cx, cy in cfg["simbolo_arcos"]
+        for cx, cy in cfg.get("simbolo_arcos", ())
     )
 
 
 def es_simbolo_polilinea(layer, n_vertices, minx, miny, maxx, maxy, cfg=None) -> bool:
     cfg = cfg or CIUDADES["AGUASCA"]
-    if str(layer) != "012" or n_vertices != 2:
+    bbox = cfg.get("simbolo_polilinea_bbox")
+    if str(layer) != "012" or n_vertices != 2 or bbox is None:
         return False
-    x0, y0, x1, y1 = cfg["simbolo_polilinea_bbox"]
+    x0, y0, x1, y1 = bbox
     return minx >= x0 and maxx <= x1 and miny >= y0 and maxy <= y1
 
 
@@ -267,7 +272,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description="Genera web/public/data JSON desde el export parquet de SIHCA")
     ap.add_argument("--source", type=Path, default=Path(DEFAULT_SOURCE) if DEFAULT_SOURCE else None)
     ap.add_argument("--city", default="AGUASCA")
-    ap.add_argument("--out", type=Path, default=Path("web/public/data"))
+    ap.add_argument("--out", type=Path, default=None)
     args = ap.parse_args()
     if args.source is None:
         raise SystemExit("Indica --source o define SIHCA_SOURCE con la carpeta EXPORT_GEO")
@@ -300,7 +305,7 @@ def main() -> None:
                 if crs_tabla != crs:
                     raise SystemExit(f"CRS inconsistente en {ruta}: {crs_tabla} != {crs}")
 
-    out_dir: Path = args.out
+    out_dir: Path = args.out or Path("web/public/data") / args.city
 
     meta = {
         "ciudad": cfg["nombre"],
@@ -350,9 +355,14 @@ def main() -> None:
                 for r in capas_rows
             ]
             for c in capas_json:
-                prev = catalogo.setdefault(c["layer"], {"layer": c["layer"], "nombre": c["nombre"], "color": c["color"]})
-                if prev["nombre"] != c["nombre"] or prev["color"] != c["color"]:
-                    raise SystemExit(f"Metadatos inconsistentes para layer {c['layer']} en corte {corte}")
+                prev = catalogo.get(c["layer"])
+                if prev is None:
+                    catalogo[c["layer"]] = {"layer": c["layer"], "nombre": c["nombre"], "color": c["color"]}
+                else:
+                    if prev["nombre"] != c["nombre"]:
+                        raise SystemExit(f"Metadatos inconsistentes para layer {c['layer']} en corte {corte}")
+                    # El color puede cambiar entre cortes (p. ej. Colonia/Sector en MEXICALI); se conserva el más reciente.
+                    prev["color"] = c["color"]
 
             fc = {"type": "FeatureCollection", "features": features}
             contenido = json.dumps(fc, ensure_ascii=False, separators=(",", ":")) + "\n"

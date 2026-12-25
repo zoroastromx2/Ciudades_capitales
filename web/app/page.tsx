@@ -3,12 +3,30 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Mapa3D from "@/components/Mapa3D";
 import PanelCortes from "@/components/PanelCortes";
-import { cargarCorte, cargarHillshade, cargarMeta, cargarTerreno } from "@/lib/datos";
+import {
+  cargarCiudades,
+  cargarCorte,
+  cargarHillshade,
+  cargarMeta,
+  cargarTerreno,
+} from "@/lib/datos";
 import { EXAGERACION_DEFECTO, limitarExageracion } from "@/lib/mercator";
 import { FACTOR_RELIEVE_DEFECTO, limitarFactorRelieve } from "@/lib/terreno";
-import type { FeatureCollection, HillshadeMeta, Meta, TerrenoDem } from "@/lib/tipos";
+import type {
+  CiudadResumen,
+  FeatureCollection,
+  HillshadeMeta,
+  Meta,
+  TerrenoDem,
+} from "@/lib/tipos";
+
+function invalidar(ref: { current: number }): void {
+  ref.current += 1;
+}
 
 export default function Home() {
+  const [ciudades, setCiudades] = useState<CiudadResumen[]>([]);
+  const [ciudadSeleccionada, setCiudadSeleccionada] = useState("");
   const [meta, setMeta] = useState<Meta | null>(null);
   const [relieve, setRelieve] = useState<HillshadeMeta | null>(null);
   const [terreno, setTerreno] = useState<TerrenoDem | null>(null);
@@ -31,52 +49,91 @@ export default function Home() {
 
   const cacheRef = useRef(new Map<string, FeatureCollection>());
   const tokenRef = useRef(0);
+  const ciudadTokenRef = useRef(0);
   const corteActualRef = useRef(0);
+  const ciudadActualRef = useRef("");
+
+  const cargarCiudad = useCallback(async (id: string): Promise<boolean> => {
+    const token = ++ciudadTokenRef.current;
+    tokenRef.current++;
+    setCargando(true);
+    setReproduciendo(false);
+    setError(null);
+    setAviso(null);
+    setErrorRelieve(null);
+    setSeleccion(null);
+    try {
+      const [m, h, t] = await Promise.all([
+        cargarMeta(id),
+        cargarHillshade(id),
+        cargarTerreno(id),
+      ]);
+      if (token !== ciudadTokenRef.current) return false;
+      const primero = m.cortes[0];
+      const fc = await cargarCorte(id, primero.corte);
+      if (token !== ciudadTokenRef.current) return false;
+      cacheRef.current = new Map([[primero.corte, fc]]);
+      ciudadActualRef.current = id;
+      setCiudadSeleccionada(id);
+      setMeta(m);
+      setRelieve(h);
+      setTerreno(t);
+      setCapasVisibles(
+        new Set(primero.capas.filter((c) => c.activo).map((c) => c.layer)),
+      );
+      setDatos(fc);
+      setIdx(0);
+      setIndiceSlider(0);
+      corteActualRef.current = 0;
+      setCargando(false);
+      const vecino = m.cortes[1];
+      if (vecino) {
+        cargarCorte(id, vecino.corte)
+          .then((datosVecino) => {
+            if (
+              ciudadActualRef.current === id &&
+              Math.abs(1 - corteActualRef.current) <= 1
+            ) {
+              cacheRef.current.set(vecino.corte, datosVecino);
+            }
+          })
+          .catch(() => undefined);
+      }
+      return true;
+    } catch (err) {
+      if (token !== ciudadTokenRef.current) return false;
+      setCiudadSeleccionada(ciudadActualRef.current);
+      setError(
+        `No se pudieron cargar los datos de la ciudad: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      setCargando(false);
+      return false;
+    }
+  }, []);
 
   useEffect(() => {
     let cancelado = false;
     async function iniciar() {
       try {
-        const [m, h, t] = await Promise.all([cargarMeta(), cargarHillshade(), cargarTerreno()]);
+        const lista = await cargarCiudades();
         if (cancelado) return;
-        const primero = m.cortes[0];
-        const fc = await cargarCorte(primero.corte);
-        if (cancelado) return;
-        cacheRef.current.set(primero.corte, fc);
-        setMeta(m);
-        setRelieve(h);
-        setTerreno(t);
-        setCapasVisibles(
-          new Set(m.cortes[0].capas.filter((c) => c.activo).map((c) => c.layer)),
-        );
-        setDatos(fc);
-        setIdx(0);
-        setIndiceSlider(0);
-        corteActualRef.current = 0;
-        setCargando(false);
-        for (const vecino of [1]) {
-          const c = m.cortes[vecino];
-          if (c) {
-            cargarCorte(c.corte)
-              .then((datosVecino) => {
-                if (Math.abs(vecino - corteActualRef.current) <= 1) {
-                  cacheRef.current.set(c.corte, datosVecino);
-                }
-              })
-              .catch(() => undefined);
-          }
-        }
+        setCiudades(lista);
+        await cargarCiudad(lista[0].id);
       } catch (err) {
         if (cancelado) return;
-        setError(`No se pudieron cargar los datos: ${err instanceof Error ? err.message : String(err)}`);
+        setError(
+          `No se pudieron cargar las ciudades: ${err instanceof Error ? err.message : String(err)}`,
+        );
         setCargando(false);
       }
     }
     void iniciar();
     return () => {
       cancelado = true;
+      invalidar(ciudadTokenRef);
+      invalidar(tokenRef);
     };
-  }, []);
+  }, [cargarCiudad]);
 
   const podarCache = useCallback((indice: number, metaUsada: Meta) => {
     const permitidos = new Set<string>();
@@ -92,16 +149,18 @@ export default function Home() {
   const irACorte = useCallback(async (indice: number, metaUsada: Meta): Promise<boolean> => {
     const objetivo = metaUsada.cortes[indice];
     if (!objetivo) return false;
+    const localidad = metaUsada.localidad;
     const token = ++tokenRef.current;
     setIndiceSlider(indice);
     setCargando(true);
     try {
       let fc = cacheRef.current.get(objetivo.corte);
       if (!fc) {
-        fc = await cargarCorte(objetivo.corte);
+        fc = await cargarCorte(localidad, objetivo.corte);
         if (token !== tokenRef.current) return false;
         cacheRef.current.set(objetivo.corte, fc);
       }
+      if (ciudadActualRef.current !== localidad) return false;
       setDatos(fc);
       setIdx(indice);
       corteActualRef.current = indice;
@@ -114,9 +173,12 @@ export default function Home() {
       for (const vecino of [indice + 1, indice - 1]) {
         const c = metaUsada.cortes[vecino];
         if (c && !cacheRef.current.has(c.corte)) {
-          cargarCorte(c.corte)
+          cargarCorte(localidad, c.corte)
             .then((datosVecino) => {
-              if (Math.abs(vecino - corteActualRef.current) <= 1) {
+              if (
+                ciudadActualRef.current === localidad &&
+                Math.abs(vecino - corteActualRef.current) <= 1
+              ) {
                 cacheRef.current.set(c.corte, datosVecino);
               }
             })
@@ -160,6 +222,13 @@ export default function Home() {
   return (
     <div id="app">
       <PanelCortes
+        ciudades={ciudades}
+        ciudadSeleccionada={ciudadSeleccionada}
+        onCambiarCiudad={(id) => {
+          if (id === ciudadSeleccionada) return;
+          setCiudadSeleccionada(id);
+          void cargarCiudad(id);
+        }}
         meta={meta}
         corteMeta={corteMeta}
         idx={idx}
@@ -213,6 +282,7 @@ export default function Home() {
       />
       <main id="mapa-wrap">
         <Mapa3D
+          key={meta.localidad}
           meta={meta}
           relieve={relieve}
           terreno={terreno}

@@ -185,6 +185,16 @@ class SesionNavegador:
             }})()"""
         )
 
+    def seleccionar(self, selector, valor):
+        self.eval(
+            f"""(() => {{
+              const el = document.querySelector({json.dumps(selector)});
+              const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set;
+              setter.call(el, {json.dumps(str(valor))});
+              el.dispatchEvent(new Event('change', {{bubbles: true}}));
+            }})()"""
+        )
+
     def errores_js(self):
         salida = []
         for ev in self.events:
@@ -313,7 +323,7 @@ class TestNavegador(unittest.TestCase):
         # Exageración del relieve: 5 niveles discretos, textura y terreno 3D activos
         s.esperar(
             "document.getElementById('mapa').dataset.terreno === 'visible' "
-            "&& document.getElementById('mapa').dataset.relieveUrl.endsWith('data/hillshade.webp')"
+            "&& document.getElementById('mapa').dataset.relieveUrl.endsWith('data/AGUASCA/hillshade.webp')"
         )
         self.assertEqual(s.eval("document.getElementById('valor-relieve').textContent"), "1×")
         self.assertEqual(s.eval("document.getElementById('slider-relieve').max"), "2")
@@ -321,7 +331,7 @@ class TestNavegador(unittest.TestCase):
         s.esperar("document.getElementById('valor-relieve').textContent === '2×'")
         s.esperar(
             "document.getElementById('mapa').dataset.relieve === '2' "
-            "&& document.getElementById('mapa').dataset.relieveUrl.endsWith('data/hillshade-2.webp') "
+            "&& document.getElementById('mapa').dataset.relieveUrl.endsWith('data/AGUASCA/hillshade-2.webp') "
             "&& document.getElementById('mapa').dataset.terreno === 'visible'"
         )
         s.cambiar_valor("#slider-relieve", "0")
@@ -335,7 +345,7 @@ class TestNavegador(unittest.TestCase):
         s.esperar("document.getElementById('valor-relieve').textContent === '1×'")
         s.esperar(
             "document.getElementById('mapa').dataset.terreno === 'visible' "
-            "&& document.getElementById('mapa').dataset.relieveUrl.endsWith('data/hillshade.webp')"
+            "&& document.getElementById('mapa').dataset.relieveUrl.endsWith('data/AGUASCA/hillshade.webp')"
         )
 
         # Mapa base bloqueado -> debe caer al relieve local con aviso visible
@@ -360,6 +370,34 @@ class TestNavegador(unittest.TestCase):
         s.eval("document.getElementById('btn-play').click()")
         self.assertIn("Reproducir", s.eval("document.getElementById('btn-play').textContent"))
 
+        self.assertEqual(s.errores_js(), [])
+
+    def test_cambio_de_ciudad_a_baja_california(self):
+        s = self.sesion
+        s.esperar("document.getElementById('titulo-corte')?.textContent === 'Villa de la Asunción'", timeout=12)
+        self.assertEqual(
+            s.eval("[...document.querySelectorAll('#selector-ciudad option')].map(o => o.value).join(',')"),
+            "AGUASCA,MEXICALI",
+        )
+        s.seleccionar("#selector-ciudad", "MEXICALI")
+        s.esperar("document.getElementById('anio').textContent === '1902'", timeout=15)
+        self.assertEqual(s.eval("document.getElementById('titulo-corte').textContent"), "Pueblo de Mexicali")
+        self.assertEqual(s.eval("document.getElementById('selector-ciudad').value"), "MEXICALI")
+        self.assertEqual(s.eval("document.getElementById('resumen-manzanas').textContent"), "39")
+        self.assertIn("Baja California", s.eval("document.getElementById('mapa').getAttribute('aria-label')"))
+        self.assertEqual(s.eval("document.querySelectorAll('#capas input[type=checkbox]').length"), 7)
+        s.esperar(
+            "document.getElementById('mapa').dataset.terreno === 'visible' "
+            "&& document.getElementById('mapa').dataset.relieveUrl.endsWith('data/MEXICALI/hillshade.webp')",
+            timeout=12,
+        )
+        s.seleccionar("#selector-ciudad", "AGUASCA")
+        s.esperar("document.getElementById('anio').textContent === '1575'", timeout=15)
+        self.assertEqual(s.eval("document.getElementById('titulo-corte').textContent"), "Villa de la Asunción")
+        s.esperar(
+            "document.getElementById('mapa').dataset.relieveUrl.endsWith('data/AGUASCA/hillshade.webp')",
+            timeout=12,
+        )
         self.assertEqual(s.errores_js(), [])
 
     def test_sin_webgl_muestra_aviso(self):

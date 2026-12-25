@@ -22,6 +22,11 @@ export interface CorteMeta {
   stats: Record<string, StatsCapa>;
 }
 
+export interface CiudadResumen {
+  id: string;
+  nombre: string;
+}
+
 export interface Meta {
   ciudad: string;
   localidad: string;

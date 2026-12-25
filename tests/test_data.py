@@ -25,12 +25,22 @@ TITULOS_ESPERADOS = [
 ]
 
 
-def cargar_meta():
-    return json.loads((DATA / "meta.json").read_text(encoding="utf-8"))
+CIUDADES_ESPERADAS = [
+    {"id": "AGUASCA", "nombre": "Aguascalientes"},
+    {"id": "MEXICALI", "nombre": "Baja California"},
+]
+CORTES_MEXICALI = ["01", "02", "03", "04", "05", "06"]
+ANIOS_MEXICALI = ["1902", "1932", "1949", "1968", "1975", "1993"]
 
 
-def cargar_corte(corte):
-    return json.loads((DATA / "cortes" / f"{corte}.json").read_text(encoding="utf-8"))
+def cargar_meta(localidad="AGUASCA"):
+    return json.loads((DATA / localidad / "meta.json").read_text(encoding="utf-8"))
+
+
+def cargar_corte(corte, localidad="AGUASCA"):
+    return json.loads(
+        (DATA / localidad / "cortes" / f"{corte}.json").read_text(encoding="utf-8")
+    )
 
 
 def recorrer_coords(coords, fn):
@@ -58,11 +68,23 @@ class TestDatosGenerados(unittest.TestCase):
         ]:
             self.assertTrue((WEB / rel).is_file(), f"falta web/{rel}")
         for rel in [
-            "data/meta.json", "data/cortes/01.json", "data/cortes/09.json",
-            "data/hillshade.json", "data/hillshade.webp", "data/terreno.json",
+            "ciudades.json",
+            "AGUASCA/meta.json", "AGUASCA/cortes/01.json", "AGUASCA/cortes/09.json",
+            "AGUASCA/hillshade.json", "AGUASCA/hillshade.webp", "AGUASCA/terreno.json",
+            "MEXICALI/meta.json", "MEXICALI/cortes/01.json", "MEXICALI/cortes/06.json",
+            "MEXICALI/hillshade.json", "MEXICALI/hillshade.webp", "MEXICALI/terreno.json",
         ]:
-            self.assertTrue((WEB / "public" / rel).is_file(), f"falta web/public/{rel}")
-        self.assertEqual(sorted(p.stem for p in (DATA / "cortes").glob("*.json")), [f"{i:02d}" for i in range(1, 10)])
+            self.assertTrue((DATA / rel).is_file(), f"falta web/public/data/{rel}")
+        self.assertEqual(
+            sorted(p.stem for p in (DATA / "AGUASCA" / "cortes").glob("*.json")),
+            [f"{i:02d}" for i in range(1, 10)],
+        )
+        self.assertEqual(
+            sorted(p.stem for p in (DATA / "MEXICALI" / "cortes").glob("*.json")),
+            CORTES_MEXICALI,
+        )
+        self.assertFalse((DATA / "meta.json").exists(), "meta.json debe vivir por ciudad")
+        self.assertFalse((DATA / "cortes").exists(), "cortes debe vivir por ciudad")
         self.assertFalse((ROOT / "site").exists(), "el frontend viejo site/ debe estar retirado")
 
     def test_meta_y_anios(self):
@@ -81,21 +103,50 @@ class TestDatosGenerados(unittest.TestCase):
         self.assertEqual(capas["101"]["nombre"], "Río")
         self.assertEqual(len(capas), 62)
 
+    def test_indice_y_meta_baja_california(self):
+        self.assertEqual(json.loads((DATA / "ciudades.json").read_text(encoding="utf-8")), CIUDADES_ESPERADAS)
+        meta = cargar_meta("MEXICALI")
+        self.assertEqual(meta["ciudad"], "Baja California")
+        self.assertEqual(meta["localidad"], "MEXICALI")
+        self.assertEqual(meta["crs_origen"], "EPSG:32611")
+        self.assertEqual([c["corte"] for c in meta["cortes"]], CORTES_MEXICALI)
+        self.assertEqual([c["anio"] for c in meta["cortes"]], ANIOS_MEXICALI)
+        self.assertEqual([c["titulo"] for c in meta["cortes"]], ["Pueblo de Mexicali"] * 6)
+        (lat_min, lon_min), (lat_max, lon_max) = meta["bounds"]
+        self.assertTrue(32.5 < lat_min < lat_max < 32.8)
+        self.assertTrue(-115.7 < lon_min < lon_max < -115.2)
+        capas = {c["layer"]: c for c in meta["capas"]}
+        self.assertEqual(capas["012"]["nombre"], "Manzana")
+        self.assertEqual(len(capas), 39)
+        s01 = meta["cortes"][0]["stats"]["012"]
+        s06 = meta["cortes"][5]["stats"]["012"]
+        self.assertEqual((s01["n_pol"], s01["area_ha"]), (39, 51.1))
+        self.assertEqual((s06["n_pol"], s06["area_ha"]), (6634, 4904.4))
+        self.assertGreater(s06["n_pol"], s01["n_pol"])
+
     def test_coordenadas_wgs84_y_bounds(self):
-        (lat_min, lon_min), (lat_max, lon_max) = self.meta["bounds"]
-        for corte, fc in self.cortes.items():
-            self.assertEqual(fc["type"], "FeatureCollection")
+        rangos = {
+            "AGUASCA": ((21.5, 22.3), (-103.5, -102.0)),
+            "MEXICALI": ((32.3, 32.9), (-115.9, -115.1)),
+        }
+        for localidad, ((lat_a, lat_b), (lon_a, lon_b)) in rangos.items():
+            meta = cargar_meta(localidad)
+            (lat_min, lon_min), (lat_max, lon_max) = meta["bounds"]
+            for corte_meta in meta["cortes"]:
+                corte = corte_meta["corte"]
+                fc = cargar_corte(corte, localidad)
+                self.assertEqual(fc["type"], "FeatureCollection")
 
-            def revisar(lon, lat):
-                self.assertTrue(-103.5 < lon < -102.0, f"lon rara en {corte}: {lon}")
-                self.assertTrue(21.5 < lat < 22.3, f"lat rara en {corte}: {lat}")
-                self.assertGreaterEqual(lon, lon_min - 0.001)
-                self.assertLessEqual(lon, lon_max + 0.001)
-                self.assertGreaterEqual(lat, lat_min - 0.001)
-                self.assertLessEqual(lat, lat_max + 0.001)
+                def revisar(lon, lat):
+                    self.assertTrue(lon_a < lon < lon_b, f"lon rara en {localidad}/{corte}: {lon}")
+                    self.assertTrue(lat_a < lat < lat_b, f"lat rara en {localidad}/{corte}: {lat}")
+                    self.assertGreaterEqual(lon, lon_min - 0.001)
+                    self.assertLessEqual(lon, lon_max + 0.001)
+                    self.assertGreaterEqual(lat, lat_min - 0.001)
+                    self.assertLessEqual(lat, lat_max + 0.001)
 
-            for f in fc["features"]:
-                recorrer_coords(f["geometry"]["coordinates"], revisar)
+                for f in fc["features"]:
+                    recorrer_coords(f["geometry"]["coordinates"], revisar)
 
     def test_recursos_locales_y_contexto(self):
         pkg = json.loads((WEB / "package.json").read_text(encoding="utf-8"))
@@ -113,7 +164,7 @@ class TestDatosGenerados(unittest.TestCase):
         self.assertIn("CapaManzanas3D", mapa)
         panel = (WEB / "components" / "PanelCortes.tsx").read_text(encoding="utf-8")
         for ident in (
-            'id="chk-relieve"', 'id="chk-mapa-base"', 'id="btn-3d"',
+            'id="selector-ciudad"', 'id="chk-relieve"', 'id="chk-mapa-base"', 'id="btn-3d"',
             'id="slider-exageracion"', 'id="slider-relieve"', 'id="btn-play"',
             'id="capas"', "data-layer={capa.layer}",
         ):
@@ -128,8 +179,11 @@ class TestDatosGenerados(unittest.TestCase):
         self.assertTrue((WEB / "public" / "maplibre-gl-worker.js").is_file())
 
     def test_peso_sitio(self):
+        for localidad in ("AGUASCA", "MEXICALI"):
+            peso = sum(p.stat().st_size for p in (DATA / localidad).rglob("*") if p.is_file())
+            self.assertLess(peso, 8 * 1024 * 1024, f"{localidad} pesa {peso / 1048576:.2f} MB")
         total = sum(p.stat().st_size for p in (WEB / "public").rglob("*") if p.is_file())
-        self.assertLess(total, 8 * 1024 * 1024, f"web/public pesa {total / 1048576:.2f} MB")
+        self.assertLess(total, 16 * 1024 * 1024, f"web/public pesa {total / 1048576:.2f} MB")
 
     def test_etiquetas_y_angulo_en_grados(self):
         fc01 = self.cortes["01"]
@@ -165,40 +219,60 @@ class TestDatosGenerados(unittest.TestCase):
 
         self.assertIn("AGUASCA", build_data.CIUDADES)
         self.assertEqual(build_data.CIUDADES["AGUASCA"]["nombre"], "Aguascalientes")
+        self.assertIn("MEXICALI", build_data.CIUDADES)
+        self.assertEqual(build_data.CIUDADES["MEXICALI"]["nombre"], "Baja California")
         url, filename = build_context.tile_dem(self.meta["bounds"], 0.05)
         self.assertEqual(filename, "copernicus_N21_W103.tif")
         self.assertIn("Copernicus_DSM_COG_10_N21_00_W103_00_DEM", url)
+        url_mx, filename_mx = build_context.tile_dem(cargar_meta("MEXICALI")["bounds"], 0.05)
+        self.assertEqual(filename_mx, "copernicus_N32_W116.tif")
+        self.assertIn("Copernicus_DSM_COG_10_N32_00_W116_00_DEM", url_mx)
         with self.assertRaises(SystemExit):
             build_context.tile_dem([[10.1, -102.1], [10.2, -102.0]], 0.05)
 
     def test_fondo_relieve(self):
-        hill = json.loads((DATA / "hillshade.json").read_text(encoding="utf-8"))
-        (lat_min, lon_min), (lat_max, lon_max) = hill["bounds"]
-        self.assertTrue(21.6 < lat_min < lat_max < 22.2)
-        self.assertTrue(-102.6 < lon_min < lon_max < -102.0)
-        variantes = {v["factor"]: v["url"] for v in hill["variantes"]}
-        self.assertEqual(sorted(variantes), [0, 0.5, 1, 1.5, 2])
-        self.assertIsNone(variantes[0])
-        self.assertEqual(variantes[1], "hillshade.webp")
-        for factor in (0.5, 1, 1.5, 2):
-            url = variantes[factor]
-            self.assertTrue(url, f"falta url para factor {factor}")
-            self.assertGreater((DATA / url).stat().st_size, 50_000, f"imagen muy chica: {url}")
+        for localidad in ("AGUASCA", "MEXICALI"):
+            carpeta = DATA / localidad
+            hill = json.loads((carpeta / "hillshade.json").read_text(encoding="utf-8"))
+            (lat_min, lon_min), (lat_max, lon_max) = hill["bounds"]
+            if localidad == "AGUASCA":
+                self.assertTrue(21.6 < lat_min < lat_max < 22.2)
+                self.assertTrue(-102.6 < lon_min < lon_max < -102.0)
+            else:
+                self.assertTrue(32.4 < lat_min < lat_max < 32.8)
+                self.assertTrue(-115.7 < lon_min < lon_max < -115.2)
+            variantes = {v["factor"]: v["url"] for v in hill["variantes"]}
+            self.assertEqual(sorted(variantes), [0, 0.5, 1, 1.5, 2])
+            self.assertIsNone(variantes[0])
+            self.assertEqual(variantes[1], "hillshade.webp")
+            for factor in (0.5, 1, 1.5, 2):
+                url = variantes[factor]
+                self.assertTrue(url, f"falta url para factor {factor} en {localidad}")
+                self.assertGreater(
+                    (carpeta / url).stat().st_size, 50_000,
+                    f"imagen muy chica: {localidad}/{url}",
+                )
 
     def test_terreno_3d(self):
-        hill = json.loads((DATA / "hillshade.json").read_text(encoding="utf-8"))
-        ter = json.loads((DATA / "terreno.json").read_text(encoding="utf-8"))
-        self.assertEqual(ter["ancho"], 129)
-        self.assertEqual(ter["alto"], 129)
-        self.assertEqual(len(ter["elevaciones"]), 129 * 129)
-        self.assertEqual(ter["bounds"], hill["bounds"])
-        self.assertTrue(all(isinstance(v, int) for v in ter["elevaciones"]))
-        self.assertEqual(ter["elevacionMin"], min(ter["elevaciones"]))
-        self.assertEqual(ter["elevacionMax"], max(ter["elevaciones"]))
-        self.assertTrue(1000 < ter["elevacionMin"] < ter["elevacionMax"] < 4000)
-        self.assertTrue(ter["elevacionMin"] <= ter["elevacionBase"] <= ter["elevacionMax"])
-        base_idx = (ter["alto"] // 2) * ter["ancho"] + ter["ancho"] // 2
-        self.assertEqual(ter["elevacionBase"], ter["elevaciones"][base_idx])
+        for localidad in ("AGUASCA", "MEXICALI"):
+            carpeta = DATA / localidad
+            hill = json.loads((carpeta / "hillshade.json").read_text(encoding="utf-8"))
+            ter = json.loads((carpeta / "terreno.json").read_text(encoding="utf-8"))
+            self.assertEqual(ter["ancho"], 129)
+            self.assertEqual(ter["alto"], 129)
+            self.assertEqual(len(ter["elevaciones"]), 129 * 129)
+            self.assertEqual(ter["bounds"], hill["bounds"])
+            self.assertTrue(all(isinstance(v, int) for v in ter["elevaciones"]))
+            self.assertEqual(ter["elevacionMin"], min(ter["elevaciones"]))
+            self.assertEqual(ter["elevacionMax"], max(ter["elevaciones"]))
+            self.assertTrue(ter["elevacionMin"] < ter["elevacionMax"], localidad)
+            if localidad == "AGUASCA":
+                self.assertTrue(1000 < ter["elevacionMin"] < ter["elevacionMax"] < 4000)
+            else:
+                self.assertTrue(-100 < ter["elevacionMin"] < ter["elevacionMax"] < 1000)
+            self.assertTrue(ter["elevacionMin"] <= ter["elevacionBase"] <= ter["elevacionMax"])
+            base_idx = (ter["alto"] // 2) * ter["ancho"] + ter["ancho"] // 2
+            self.assertEqual(ter["elevacionBase"], ter["elevaciones"][base_idx])
 
     def test_simbolo_y_titulos_fuera_del_mapa(self):
         for corte_meta in self.meta["cortes"]:
@@ -207,6 +281,14 @@ class TestDatosGenerados(unittest.TestCase):
                 self.assertFalse(
                     f["properties"]["layer"] == "012" and f["geometry"]["type"] == "Point",
                     f"quedó un texto de título en el mapa del corte {corte_meta['corte']}",
+                )
+        meta_mx = cargar_meta("MEXICALI")
+        for corte_meta in meta_mx["cortes"]:
+            fc = cargar_corte(corte_meta["corte"], "MEXICALI")
+            for f in fc["features"]:
+                self.assertFalse(
+                    f["properties"]["layer"] == "012" and f["geometry"]["type"] == "Point",
+                    f"quedó un texto de título en Baja California corte {corte_meta['corte']}",
                 )
 
     @unittest.skipUnless(HAY_FUENTE, "define SIHCA_SOURCE con la carpeta EXPORT_GEO")

@@ -83,6 +83,38 @@ body {
   text-transform: uppercase;
 }
 
+.selector-ciudad {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+  margin: 8px 0 10px;
+}
+
+.selector-ciudad span {
+  color: var(--tinta-suave);
+  flex: 0 0 auto;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.selector-ciudad select {
+  background: #fff;
+  border: 1px solid var(--linea);
+  border-radius: 8px;
+  color: var(--tinta);
+  cursor: pointer;
+  flex: 1;
+  font: inherit;
+  font-size: 13px;
+  min-width: 0;
+  padding: 6px 8px;
+}
+
+.selector-ciudad select:focus-visible {
+  outline: 2px solid var(--acento);
+  outline-offset: 2px;
+}
+
 .subtitulo {
   color: var(--tinta-suave);
   font-size: 13px;

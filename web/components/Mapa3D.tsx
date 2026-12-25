@@ -392,13 +392,15 @@ export default function Mapa3D({
     const variante = activo
       ? relieve?.variantes?.find((v) => v.url && Math.abs(v.factor - factorRelieve) < 1e-6)
       : undefined;
-    const url = variante?.url ? rutaPublica(`data/${variante.url}`) : null;
+    const url = variante?.url
+      ? rutaPublica(`data/${encodeURIComponent(meta.localidad)}/${variante.url}`)
+      : null;
     capa.setTexturaTerreno(url);
     capa.setTerrenoVisible(!!terreno && !!url, factorRelieve);
     contenedor.dataset.relieve = activo && url ? String(factorRelieve) : "0";
     contenedor.dataset.relieveUrl = url ?? "";
     contenedor.dataset.terreno = !!terreno && !!url ? "visible" : "oculto";
-  }, [relieve, terreno, factorRelieve, mostrarMapaBase, listo]);
+  }, [relieve, terreno, factorRelieve, mostrarMapaBase, listo, meta.localidad]);
 
   const mostrarManzanas = capasVisibles.has("012");
 
@@ -471,7 +473,7 @@ export default function Mapa3D({
 
   return (
     <>
-      <div id="mapa" ref={contenedorRef} role="application" aria-label="Mapa 3D del crecimiento urbano de Aguascalientes" />
+      <div id="mapa" ref={contenedorRef} role="application" aria-label={`Mapa 3D del crecimiento urbano de ${meta.ciudad}`} />
       <div id="etiquetas-mapa" ref={etiquetasContenedorRef} aria-hidden="true" />
     </>
   );

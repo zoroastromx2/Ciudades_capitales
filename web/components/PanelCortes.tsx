@@ -1,12 +1,15 @@
 "use client";
 
 import { useId } from "react";
-import type { CorteMeta, Meta } from "@/lib/tipos";
+import type { CiudadResumen, CorteMeta, Meta } from "@/lib/tipos";
 import { colorMuestraCapa } from "@/lib/capas";
 import { EXAGERACION_MAX, EXAGERACION_MIN } from "@/lib/mercator";
 import { FACTOR_RELIEVE_MAX, FACTOR_RELIEVE_MIN } from "@/lib/terreno";
 
 interface Props {
+  ciudades: CiudadResumen[];
+  ciudadSeleccionada: string;
+  onCambiarCiudad: (id: string) => void;
   meta: Meta;
   corteMeta: CorteMeta;
   idx: number;
@@ -35,6 +38,9 @@ const formatoFactor = (valor: number) =>
   `${Number.isInteger(valor) ? valor.toFixed(0) : valor.toFixed(1)}×`;
 
 export default function PanelCortes({
+  ciudades,
+  ciudadSeleccionada,
+  onCambiarCiudad,
   meta,
   corteMeta,
   idx,
@@ -68,6 +74,21 @@ export default function PanelCortes({
     <aside id="panel" aria-label="Controles del mapa">
       <header className="cabecera">
         <p className="eyebrow">SIHCA · {meta.ciudad}</p>
+        <label className="selector-ciudad" htmlFor="selector-ciudad">
+          <span>Ciudad</span>
+          <select
+            id="selector-ciudad"
+            value={ciudadSeleccionada}
+            onChange={(e) => onCambiarCiudad(e.target.value)}
+            aria-label="Elegir ciudad"
+          >
+            {ciudades.map((ciudad) => (
+              <option key={ciudad.id} value={ciudad.id}>
+                {ciudad.nombre}
+              </option>
+            ))}
+          </select>
+        </label>
         <h1 id="titulo-corte" className={titulo.length > 26 ? "titulo-largo" : undefined}>
           {titulo}
         </h1>

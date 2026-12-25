@@ -1,14 +1,14 @@
-# SIHCA — Manzanas 3D de Aguascalientes
+# SIHCA — Manzanas 3D de ciudades capitales
 
-Sitio web estático (Next.js + React + TypeScript + MapLibre GL JS + Three.js) que muestra los 9 cortes históricos de Aguascalientes (1575–1993) con las manzanas (`layer 012`) extruidas en 3D a altura uniforme (exageración 0–0.5×, inicio 0.10×), las demás capas históricas con panel conmutable y etiquetas, terreno 3D de montañas derivado del DEM Copernicus con exageración del relieve ajustable en 5 niveles (0×–2×) y mapa base OSM opcional. Cuando el relieve está activo, las capas vectoriales y etiquetas siguen el contorno de altura del terreno. Se publica en GitHub Pages: https://zoroastromx2.github.io/Ciudades_capitales/
+Sitio web estático (Next.js + React + TypeScript + MapLibre GL JS + Three.js) que muestra los cortes históricos de Aguascalientes (9 cortes, 1575–1993) y Baja California / Mexicali (6 cortes, 1902–1993), con un menú para cambiar de ciudad. Cada corte dibuja las manzanas (`layer 012`) extruidas en 3D a altura uniforme (exageración 0–0.5×, inicio 0.10×), las demás capas históricas con panel conmutable y etiquetas, terreno 3D de montañas derivado del DEM Copernicus con exageración del relieve ajustable en 5 niveles (0×–2×) y mapa base OSM opcional. Cuando el relieve está activo, las capas vectoriales y etiquetas siguen el contorno de altura del terreno. Se publica en GitHub Pages: https://zoroastromx2.github.io/Ciudades_capitales/
 
-Las especificaciones están en [`SPEC-manzanas-3d.md`](SPEC-manzanas-3d.md), el delta V3 en [`SPEC-exageracion-hillshade.md`](SPEC-exageracion-hillshade.md) y el delta V4 en [`SPEC-capas-drapeadas.md`](SPEC-capas-drapeadas.md); el comportamiento histórico de la V1 en Leaflet se conserva como referencia en [`SPEC.md`](SPEC.md).
+Las especificaciones están en [`SPEC-manzanas-3d.md`](SPEC-manzanas-3d.md), el delta V3 en [`SPEC-exageracion-hillshade.md`](SPEC-exageracion-hillshade.md), el delta V4 en [`SPEC-capas-drapeadas.md`](SPEC-capas-drapeadas.md) y el delta V5 de ciudades en [`SPEC-ciudades.md`](SPEC-ciudades.md); el comportamiento histórico de la V1 en Leaflet se conserva como referencia en [`SPEC.md`](SPEC.md).
 
 ## Requisitos
 
 - Node.js 22+ y npm (para `web/`).
 - Python 3.15 + dependencias de [`requirements.txt`](requirements.txt) (solo para regenerar datos y correr pruebas de datos).
-- Datos fuente (solo lectura, fuera del repo): carpeta `EXPORT_GEO` con `AGUASCA/01..09/parquet/`.
+- Datos fuente (solo lectura, fuera del repo): carpeta `EXPORT_GEO` con `AGUASCA/01..09/parquet/` y `MEXICALI/01..06/parquet/`.
 - Para pruebas de navegador: Chrome o Edge instalado (si falta, esa prueba se omite).
 
 ## Configuración
@@ -27,11 +27,16 @@ La ruta pública del sitio se configura al construir con `NEXT_PUBLIC_BASE_PATH`
 # Dependencias Python (datos/pruebas)
 python -m pip install -r requirements.txt
 
-# Generar datos JSON en web\public\data (escritura atómica)
-python scripts\build_data.py --city AGUASCA --out web\public\data
+# Generar datos JSON por ciudad en web\public\data\<LOCALIDAD> (escritura atómica)
+python scripts\build_data.py --city AGUASCA
+python scripts\build_data.py --city MEXICALI
 
-# Generar variantes de relieve (hillshade*.webp) y terreno 3D (terreno.json) en web\public\data
-python scripts\build_context.py --out web\public\data --cache "%TEMP%\sihca_contexto"
+# Generar variantes de relieve (hillshade*.webp) y terreno 3D (terreno.json) por ciudad
+python scripts\build_context.py --out web\public\data\AGUASCA --cache "%TEMP%\sihca_contexto"
+python scripts\build_context.py --out web\public\data\MEXICALI --cache "%TEMP%\sihca_contexto"
+
+# Actualizar el índice del menú de ciudades (web\public\data\ciudades.json)
+python scripts\build_ciudades.py --out web\public\data
 
 # Frontend
 cd web
@@ -61,17 +66,19 @@ Cada push a `main` ejecuta `.github/workflows/pages.yml`: instala `web`, corre b
 ## Estructura
 
 ```text
-scripts/build_data.py        parquet -> web/public/data/meta.json y cortes/NN.json
-scripts/build_context.py     Copernicus DEM GLO-30 -> web/public/data/hillshade*.webp/.json y terreno.json
+scripts/build_data.py        parquet -> web/public/data/<LOCALIDAD>/{meta.json,cortes/NN.json}
+scripts/build_context.py     Copernicus DEM GLO-30 -> web/public/data/<LOCALIDAD>/hillshade*.webp/.json y terreno.json
+scripts/build_ciudades.py    índice web/public/data/ciudades.json para el menú de ciudades
 web/                         app Next.js (App Router, export estático)
   app/, components/, lib/    UI, mapa MapLibre + capa Three.js (terreno, manzanas, capas vectoriales), etiquetas, lógica pura
-  public/data/               datos generados incluidos en el repo
+  public/data/               datos generados incluidos en el repo (ciudades.json y una carpeta por localidad)
   scripts/copiar-worker.mjs  copia el worker de MapLibre a public/ (postinstall)
 tests/test_data.py           integridad y fidelidad de datos generados
 tests/test_browser.py        prueba de humo en Chrome headless (CDP)
 SPEC-manzanas-3d.md          especificación V2 (manzanas 3D)
 SPEC-exageracion-hillshade.md delta V3 (exageración 3D, relieve y terreno)
 SPEC-capas-drapeadas.md      delta V4 (capas vectoriales, etiquetas y drapeado)
+SPEC-ciudades.md             delta V5 (menú de ciudades y datos por localidad)
 SPEC.md                      especificación histórica V1
 requirements.txt             dependencias Python fijadas
 ```

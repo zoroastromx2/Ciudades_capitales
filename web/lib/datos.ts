@@ -1,4 +1,4 @@
-import type { FeatureCollection, HillshadeMeta, Meta, TerrenoDem } from "./tipos";
+import type { CiudadResumen, FeatureCollection, HillshadeMeta, Meta, TerrenoDem } from "./tipos";
 
 const BASE_PATH = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
 
@@ -135,30 +135,66 @@ export function esFeatureCollection(valor: unknown): valor is FeatureCollection 
   );
 }
 
-export async function cargarMeta(signal?: AbortSignal): Promise<Meta> {
-  const datos = await pedirJson<unknown>("data/meta.json", signal);
+export function esCiudades(valor: unknown): valor is CiudadResumen[] {
+  return (
+    Array.isArray(valor) &&
+    valor.length > 0 &&
+    valor.every((c) => esObjeto(c) && typeof c.id === "string" && typeof c.nombre === "string")
+  );
+}
+
+export async function cargarCiudades(signal?: AbortSignal): Promise<CiudadResumen[]> {
+  const datos = await pedirJson<unknown>("data/ciudades.json", signal);
+  if (!esCiudades(datos)) throw new Error("ciudades.json inválido");
+  return datos;
+}
+
+export async function cargarMeta(localidad: string, signal?: AbortSignal): Promise<Meta> {
+  const datos = await pedirJson<unknown>(
+    `data/${encodeURIComponent(localidad)}/meta.json`,
+    signal,
+  );
   if (!esMeta(datos)) throw new Error("meta.json inválido");
   return datos;
 }
 
-export async function cargarCorte(corte: string, signal?: AbortSignal): Promise<FeatureCollection> {
-  const datos = await pedirJson<unknown>(`data/cortes/${corte}.json`, signal);
+export async function cargarCorte(
+  localidad: string,
+  corte: string,
+  signal?: AbortSignal,
+): Promise<FeatureCollection> {
+  const datos = await pedirJson<unknown>(
+    `data/${encodeURIComponent(localidad)}/cortes/${encodeURIComponent(corte)}.json`,
+    signal,
+  );
   if (!esFeatureCollection(datos)) throw new Error(`corte ${corte} inválido`);
   return datos;
 }
 
-export async function cargarHillshade(signal?: AbortSignal): Promise<HillshadeMeta | null> {
+export async function cargarHillshade(
+  localidad: string,
+  signal?: AbortSignal,
+): Promise<HillshadeMeta | null> {
   try {
-    const datos = await pedirJson<unknown>("data/hillshade.json", signal);
+    const datos = await pedirJson<unknown>(
+      `data/${encodeURIComponent(localidad)}/hillshade.json`,
+      signal,
+    );
     return esHillshadeMeta(datos) ? datos : null;
   } catch {
     return null;
   }
 }
 
-export async function cargarTerreno(signal?: AbortSignal): Promise<TerrenoDem | null> {
+export async function cargarTerreno(
+  localidad: string,
+  signal?: AbortSignal,
+): Promise<TerrenoDem | null> {
   try {
-    const datos = await pedirJson<unknown>("data/terreno.json", signal);
+    const datos = await pedirJson<unknown>(
+      `data/${encodeURIComponent(localidad)}/terreno.json`,
+      signal,
+    );
     return esTerrenoDem(datos) ? datos : null;
   } catch {
     return null;

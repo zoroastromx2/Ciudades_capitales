@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { esFeatureCollection, esHillshadeMeta, esMeta, esTerrenoDem } from "./datos";
+import { esCiudades, esFeatureCollection, esHillshadeMeta, esMeta, esTerrenoDem } from "./datos";
 
 describe("validación de datos", () => {
   it("rechaza el hillshade del esquema anterior sin variantes", () => {
@@ -100,5 +100,17 @@ describe("validación de datos", () => {
         features: [{ ...feature, geometry: { type: "Point", coordinates: [[0, 0]] } }],
       }),
     ).toBe(false);
+  });
+
+  it("valida el índice de ciudades", () => {
+    expect(
+      esCiudades([
+        { id: "AGUASCA", nombre: "Aguascalientes" },
+        { id: "MEXICALI", nombre: "Baja California" },
+      ]),
+    ).toBe(true);
+    expect(esCiudades([])).toBe(false);
+    expect(esCiudades([{ id: "AGUASCA" }])).toBe(false);
+    expect(esCiudades("AGUASCA")).toBe(false);
   });
 });
