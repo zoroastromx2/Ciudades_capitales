@@ -37,6 +37,7 @@ interface Props {
   factorRelieve: number;
   resetKey: number;
   onFalloMapaBase: () => void;
+  onFalloWebGL: (mensaje: string) => void;
   onSeleccion: (texto: string | null) => void;
 }
 
@@ -62,6 +63,7 @@ export default function Mapa3D({
   factorRelieve,
   resetKey,
   onFalloMapaBase,
+  onFalloWebGL,
   onSeleccion,
 }: Props) {
   const contenedorRef = useRef<HTMLDivElement | null>(null);
@@ -74,6 +76,7 @@ export default function Mapa3D({
   const mostrarBaseRef = useRef(mostrarMapaBase);
   const anioRef = useRef(anio);
   const onFalloRef = useRef(onFalloMapaBase);
+  const onFalloWebGLRef = useRef(onFalloWebGL);
   const onSeleccionRef = useRef(onSeleccion);
   const ultimoHoverRef = useRef(0);
   const etiquetasRef = useRef<EtiquetaDom[]>([]);
@@ -90,6 +93,9 @@ export default function Mapa3D({
   useEffect(() => {
     onFalloRef.current = onFalloMapaBase;
   }, [onFalloMapaBase]);
+  useEffect(() => {
+    onFalloWebGLRef.current = onFalloWebGL;
+  }, [onFalloWebGL]);
   useEffect(() => {
     onSeleccionRef.current = onSeleccion;
   }, [onSeleccion]);
@@ -170,30 +176,39 @@ export default function Mapa3D({
       (boundsML[0][1] + boundsML[1][1]) / 2,
     ];
     maplibregl.setWorkerUrl(rutaPublica("maplibre-gl-worker.js"));
-    const map = new maplibregl.Map({
-      container: contenedor,
-      style: {
-        version: 8,
-        sources: {},
-        layers: [
-          {
-            id: "fondo",
-            type: "background",
-            paint: { "background-color": "#eee7da" },
-          },
-        ],
-      },
-      center: centro,
-      zoom: 13,
-      pitch: 0,
-      bearing: 0,
-      maxPitch: 75,
-      minZoom: 9,
-      maxZoom: 19,
-      bounds: boundsML,
-      fitBoundsOptions: { padding: 24 },
-      attributionControl: false,
-    });
+    let map: maplibregl.Map;
+    try {
+      map = new maplibregl.Map({
+        container: contenedor,
+        style: {
+          version: 8,
+          sources: {},
+          layers: [
+            {
+              id: "fondo",
+              type: "background",
+              paint: { "background-color": "#eee7da" },
+            },
+          ],
+        },
+        center: centro,
+        zoom: 13,
+        pitch: 0,
+        bearing: 0,
+        maxPitch: 75,
+        minZoom: 9,
+        maxZoom: 19,
+        bounds: boundsML,
+        fitBoundsOptions: { padding: 24 },
+        attributionControl: false,
+      });
+    } catch (err) {
+      const detalle = err instanceof Error ? err.message : String(err);
+      onFalloWebGLRef.current(
+        `No se pudo iniciar el mapa 3D: el navegador no tiene WebGL2 disponible (${detalle}).`,
+      );
+      return;
+    }
     mapRef.current = map;
     map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "top-right");
     map.addControl(new maplibregl.ScaleControl({ unit: "metric" }), "bottom-right");

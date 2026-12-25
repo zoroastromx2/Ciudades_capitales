@@ -110,7 +110,7 @@ web/
     datos.ts          # fetch/caché de meta.json y cortes/NN.json con basePath
     mercator.ts       # lon/lat -> Web Mercator, área y altura uniforme con exageración
     prismas.ts        # construcción del BufferGeometry fusionado de manzanas (cota base opcional)
-    terreno.ts        # muestreo bilineal del DEM y malla 3D del terreno
+    terreno.ts        # muestreo del DEM sobre la malla triangulada y malla 3D del terreno
     capa3d.ts         # capa custom Three.js: terreno texturizado + manzanas
     tipos.ts          # tipos de Meta, Corte, Feature, Capa, relieve y terreno
   public/
@@ -153,7 +153,7 @@ const capa3d: maplibregl.CustomLayerInterface = {
 ## Testing Strategy
 
 - **Datos (`tests/test_data.py`):** actualizar para leer `web/public/data/*.json`; conservar fidelidad de conteos/áreas/coordenadas contra la fuente, títulos, validación de ciudad/tile DEM, peso y sin referencias a la carpeta vieja `site/`.
-- **Lógica TS (`npm test`):** Vitest sobre funciones puras: proyección lon/lat→Mercator, altura uniforme con exageración 0–0.5× y límites, construcción de prismas (vértices, tapas, paredes, solo tapas en 0×, misma altura y cota base), muestreo bilineal del DEM y malla del terreno 3D.
+- **Lógica TS (`npm test`):** Vitest sobre funciones puras: proyección lon/lat→Mercator, altura uniforme con exageración 0–0.5× y límites, construcción de prismas (vértices, tapas, paredes, solo tapas en 0×, misma altura y cota base), muestreo del DEM sobre los triángulos de la malla y malla del terreno 3D.
 - **Navegador (`tests/test_browser.py`):** servir `web/out` por HTTP local y con Chrome headless verificar: carga inicial 1575 en vista cenital, botón 3D inclina y regresa, cambio a 1993, canvas WebGL con capa 3D activa (sin errores JS/WebGL en consola), controles de exageración de manzanas (0.10× inicial, 0× y 0.5×) y del relieve (textura/terreno cambian entre 0×, 1× y 2×), cambio de contexto con tiles OSM bloqueados → respaldo a Relieve, reproducción/pausa y título/año.
 - **CI (`.github/workflows/pages.yml`):** `npm ci`, `npm run typecheck`, `npm run lint`, `npm test`, `npm run build`, `python -m unittest` y prueba de navegador antes de subir `web/out`; acciones fijadas por SHA.
 - **Rendimiento manual:** medir cambio de corte 01→09 en escritorio; sin crecimiento de memoria GPU tras recorrer los 9 cortes 3 veces (revisar `renderer.info.memory` o perfil de memoria).

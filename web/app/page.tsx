@@ -16,6 +16,7 @@ export default function Home() {
   const [datos, setDatos] = useState<FeatureCollection | null>(null);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [errorWebGL, setErrorWebGL] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
   const [reproduciendo, setReproduciendo] = useState(false);
   const [vista3D, setVista3D] = useState(false);
@@ -126,7 +127,7 @@ export default function Home() {
   }
 
   const corteMeta = meta.cortes[idx];
-  const mensajeEstado = error ?? aviso;
+  const mensajeEstado = errorWebGL ?? error ?? aviso;
 
   return (
     <div id="app">
@@ -194,6 +195,7 @@ export default function Home() {
             setMostrarMapaBase(false);
             setAviso("No se pudo cargar el mapa base; se muestra el relieve local.");
           }}
+          onFalloWebGL={(mensaje) => setErrorWebGL(mensaje)}
           onSeleccion={setSeleccion}
         />
         {seleccion ? (
@@ -201,7 +203,7 @@ export default function Home() {
             {seleccion}
           </div>
         ) : null}
-        <div id="estado" className={`estado${mensajeEstado ? " visible" : ""}${error ? " error" : ""}`} role="status" aria-live="polite">
+        <div id="estado" className={`estado${mensajeEstado ? " visible" : ""}${error || errorWebGL ? " error" : ""}`} role="status" aria-live="polite">
           {mensajeEstado}
         </div>
       </main>

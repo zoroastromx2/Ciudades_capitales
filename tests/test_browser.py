@@ -66,8 +66,8 @@ class ServidorEstatico:
 
 
 class SesionNavegador:
-    def __init__(self, url: str):
-        self.perfil = tempfile.TemporaryDirectory(prefix="sihca-chrome-")
+    def __init__(self, url: str, extra_args: tuple[str, ...] = ()):
+        self.perfil = tempfile.TemporaryDirectory(prefix="sihca-chrome-", ignore_cleanup_errors=True)
         s = socket.socket()
         s.bind(("127.0.0.1", 0))
         self.puerto = s.getsockname()[1]
@@ -90,6 +90,7 @@ class SesionNavegador:
                     "--remote-allow-origins=*",
                     f"--user-data-dir={self.perfil.name}",
                     "--window-size=1440,900",
+                    *extra_args,
                     url,
                 ],
                 stdout=subprocess.DEVNULL,
@@ -200,9 +201,13 @@ class SesionNavegador:
         except Exception:
             try:
                 self.proc.kill()
+                self.proc.wait(timeout=5)
             except Exception:
                 pass
-        self.perfil.cleanup()
+        try:
+            self.perfil.cleanup()
+        except Exception:
+            pass
 
 
 @unittest.skipUnless(HAY_WEBSOCKET and CHROME, "requiere Chrome y websocket-client")
@@ -339,6 +344,17 @@ class TestNavegador(unittest.TestCase):
         self.assertIn("Reproducir", s.eval("document.getElementById('btn-play').textContent"))
 
         self.assertEqual(s.errores_js(), [])
+
+    def test_sin_webgl_muestra_aviso(self):
+        s = SesionNavegador(self.servidor.url, ("--disable-webgl", "--disable-webgl2"))
+        try:
+            s.esperar("document.getElementById('estado')?.classList.contains('visible')", timeout=12)
+            texto = s.eval("document.getElementById('estado').textContent") or ""
+            self.assertIn("WebGL", texto)
+            self.assertFalse(s.eval("!!document.getElementById('__next_error__')"))
+            self.assertTrue(s.eval("!!document.getElementById('titulo-corte')"))
+        finally:
+            s.cerrar()
 
 
 if __name__ == "__main__":

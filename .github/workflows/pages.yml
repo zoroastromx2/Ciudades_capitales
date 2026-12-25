@@ -41,7 +41,7 @@ jobs:
         run: python3 -m pip install websocket-client
       - name: Verificar sintaxis y ejecutar pruebas
         run: |
-          python3 -m py_compile scripts/build_data.py scripts/build_context.py tests/test_data.py tests/test_browser.py
+          python3 -m py_compile scripts/build_data.py scripts/build_context.py scripts/publicacion.py tests/test_data.py tests/test_browser.py tests/test_publicacion.py
           python3 -m unittest discover -s tests -v
       - name: Construir export con basePath de GitHub Pages
         working-directory: web

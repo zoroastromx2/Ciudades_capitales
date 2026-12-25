@@ -22,7 +22,7 @@ Agregar al sitio las demás capas históricas del corte actual (además de Manza
 - La capa Manzana se puede apagar/encender (oculta los prismas 3D y sus líneas).
 
 ### 3. Drapeado sobre el relieve
-- Cuando **Relieve** está activo (`terreno` + variante de hillshade + `factorRelieve > 0` y Mapa base apagado), cada vértice de polígonos/líneas y cada etiqueta toma la elevación del DEM (`elevacionBase` interpolada × factor de relieve), por lo que los trazos y etiquetas siguen el contorno de altura del terreno 3D.
+- Cuando **Relieve** está activo (`terreno` + variante de hillshade + `factorRelieve > 0` y Mapa base apagado), cada vértice de polígonos/líneas y cada etiqueta toma la elevación del DEM sobre los mismos triángulos de la malla (`elevacionBase` interpolada × factor de relieve), por lo que los trazos y etiquetas siguen el contorno de altura del terreno 3D.
 - Con **Mapa base** activo o relieve en `0×`, las capas y etiquetas quedan planas a nivel del suelo (`z = 0`).
 - Desplazamiento mínimo vertical (`2 m` rellenos, `3 m` líneas, `1.5 m` etiquetas) para evitar z-fighting con el terreno.
 

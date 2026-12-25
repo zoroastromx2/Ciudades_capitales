@@ -37,6 +37,26 @@ describe("terreno", () => {
     expect(muestrearElevacion(terreno, 5, 5)).toBe(30);
   });
 
+  it("interpola con los mismos triángulos que la malla del terreno", () => {
+    const celda: TerrenoDem = {
+      fuente: "prueba",
+      bounds: [
+        [0, 0],
+        [1, 1],
+      ],
+      ancho: 2,
+      alto: 2,
+      elevacionBase: 0,
+      elevacionMin: 0,
+      elevacionMax: 100,
+      elevaciones: [0, 10, 20, 100],
+    };
+    // u=0.75, v=0.75: bilineal daría 61.875; el triángulo (b,d,c) da 57.5.
+    expect(muestrearElevacion(celda, 0.75, 0.25)).toBeCloseTo(57.5, 10);
+    // u=0.25, v=0.25: triángulo (a,b,c) = 0 + .25*10 + .25*20 = 7.5.
+    expect(muestrearElevacion(celda, 0.25, 0.75)).toBeCloseTo(7.5, 10);
+  });
+
   it("construye una malla con vértices, índices y UVs coherentes", () => {
     const origen: [number, number] = [1, 1];
     const datos = construirTerreno(terreno, origen);

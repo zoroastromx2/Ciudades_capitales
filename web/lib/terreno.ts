@@ -21,15 +21,17 @@ export function muestrearElevacion(terreno: TerrenoDem, lon: number, lat: number
   const f0 = Math.floor(f);
   const c1 = Math.min(ancho - 1, c0 + 1);
   const f1 = Math.min(alto - 1, f0 + 1);
-  const dc = c - c0;
-  const df = f - f0;
+  const u = c - c0;
+  const v = f - f0;
   const v00 = e[f0 * ancho + c0];
   const v01 = e[f0 * ancho + c1];
   const v10 = e[f1 * ancho + c0];
   const v11 = e[f1 * ancho + c1];
-  const norte = v00 + (v01 - v00) * dc;
-  const sur = v10 + (v11 - v10) * dc;
-  return norte + (sur - norte) * df;
+  // Misma diagonal (b-c) que la malla de construirTerreno: u+v <= 1 usa (a,b,c), si no (b,d,c).
+  if (u + v <= 1) {
+    return v00 + u * (v01 - v00) + v * (v10 - v00);
+  }
+  return (1 - v) * v01 + (u + v - 1) * v11 + (1 - u) * v10;
 }
 
 export interface DatosTerreno {

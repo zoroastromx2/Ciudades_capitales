@@ -34,12 +34,12 @@ Ajustar la exageración vertical de las manzanas 3D al rango **0×–0.5×** (in
   - `1×` debe ser visualmente idéntico (o equivalente) al hillshade actual; las demás variantes usan el mismo DEM y recorte con `exag = 4.0 × factor`.
   - El control aplica simultáneamente la textura hillshade elegida y la escala vertical del terreno 3D; si **Relieve** está apagado o el factor es `0×`, no se dibuja relieve (fondo plano) y las manzanas quedan a `z = 0`.
 - **Montañas 3D (`terreno.json`)**: `scripts/build_context.py` genera además `terreno.json` con una malla de elevaciones del DEM (grilla ~129×129, metros enteros, bounds del hillshade, `elevacionBase` = cota en el centro del mapa).
-  - `web/lib/terreno.ts` muestrea el DEM bilinealmente y construye un `BufferGeometry` de terreno en metros locales (z = elevación − `elevacionBase`), texturizado con la variante hillshade activa.
+  - `web/lib/terreno.ts` muestrea el DEM con la misma triangulación de la malla y construye un `BufferGeometry` de terreno en metros locales (z = elevación - `elevacionBase`), texturizado con la variante hillshade activa.
   - El terreno se dibuja en la misma escena Three.js que las manzanas (debajo, con profundidad); su escala z es el factor de exageración del relieve. La vista cenital se ve igual que el hillshade actual; al pulsar **3D**, las montañas se levantan con su altura real escalada.
-  - Cada manzana toma su cota base del DEM en su centro (interpolación bilineal × factor de relieve) para quedar apoyada sobre el terreno; cuando se muestra **Mapa base** (plano) o relieve a `0×`, la cota base vuelve a 0.
+  - Cada manzana toma su cota base del DEM en su centro (interpolación sobre los triángulos de la malla × factor de relieve) para quedar apoyada sobre el terreno; cuando se muestra **Mapa base** (plano) o relieve a `0×`, la cota base vuelve a 0.
   - En `0×` se oculta el terreno 3D y la imagen de relieve; las manzanas se ven planas a `z = 0`.
 - Tamaño esperado: ~240 KB por variante WebP extra + ~100 KB de `terreno.json`; `web/public` debe seguir por debajo de 8 MB.
-- Pruebas: `tests/test_data.py` valida variantes del JSON, `terreno.json` (grilla, rangos de elevación, bounds) y peso total; Vitest prueba muestreo bilineal y geometría del terreno; `tests/test_browser.py` cambia la exageración del relieve (0×, 1×, 2×) y verifica que la textura/terreno activo cambie y que no haya errores.
+- Pruebas: `tests/test_data.py` valida variantes del JSON, `terreno.json` (grilla, rangos de elevación, bounds) y peso total; Vitest prueba el muestreo sobre los triángulos de la malla y la geometría del terreno; `tests/test_browser.py` cambia la exageración del relieve (0×, 1×, 2×) y verifica que la textura/terreno activo cambie y que no haya errores.
 
 ### 3. Opciones de información de alturas para 3D (para decidir siguiente etapa)
 
@@ -91,7 +91,7 @@ python -m unittest discover -s tests -v
 scripts/build_context.py     genera hillshade-*.webp, hillshade.json y terreno.json
 web/lib/mercator.ts          EXAGERACION_MIN=0, MAX=0.5, DEFECTO=0.10; altura uniforme 150 m
 web/lib/prismas.ts           en altura 0 solo tapas; cota base opcional según terreno
-web/lib/terreno.ts           muestreo bilineal del DEM y malla 3D del terreno
+web/lib/terreno.ts           muestreo del DEM sobre los triángulos de la malla y malla 3D del terreno
 web/lib/capa3d.ts            escena Three con terreno texturizado + manzanas
 web/components/PanelCortes.tsx  slider manzanas 0–0.5 step 0.05 + control Exageración del relieve
 web/components/Mapa3D.tsx    actualiza textura/terreno y cota de manzanas según relieve
@@ -101,7 +101,7 @@ tests/test_data.py, tests/test_browser.py, web/lib/*.test.ts
 
 ## Testing Strategy
 
-- **Vitest:** límites de `limitarExageracion` (0, 0.05, 0.10, 0.5, fuera de rango), altura uniforme `150 × factor`, prisma con altura 0 (solo tapas, sin paredes), prisma con 0.5 (75 m); muestreo bilineal del terreno (bordes y centro) y geometría de malla (vértices/índices/UVs).
+- **Vitest:** límites de `limitarExageracion` (0, 0.05, 0.10, 0.5, fuera de rango), altura uniforme `150 × factor`, prisma con altura 0 (solo tapas, sin paredes), prisma con 0.5 (75 m); muestreo del terreno con los triángulos de la malla (bordes, centro y diagonal) y geometría de malla (vértices/índices/UVs).
 - **Python datos:** `hillshade.json` contiene `variantes` (0, 0.5, 1, 1.5, 2) con las 4 imágenes esperadas; `terreno.json` tiene grilla, bounds, `elevacionBase` y rango de elevaciones coherente; peso total de `web/public` < 8 MB; fidelidad de manzanas sin cambios.
 - **Navegador:** `Exageración 3D` inicia en 0.10×, acepta 0× y 0.5×; `Exageración del relieve` cambia la variante activa y la altura del terreno (0× oculta relieve, 2× lo levanta) sin errores JS; 3D/2D, timeline, respaldo de Mapa base y reproducción siguen pasando.
 

@@ -17,6 +17,8 @@ from rasterio.windows import bounds as wbounds
 from rasterio.windows import from_bounds
 from rasterio.windows import transform as wtransform
 
+from publicacion import crear_staging, publicar_directorio
+
 
 def tile_dem(bounds_meta: list, pad: float) -> tuple[str, str]:
     lat_min, lon_min = bounds_meta[0]
@@ -64,7 +66,7 @@ def escribir_json(ruta: Path, payload: dict) -> None:
     tmp.replace(ruta)
 
 
-def construir_contexto(
+def _construir_en_directorio(
     out_dir: Path,
     bounds_meta: list,
     cache_dir: Path,
@@ -116,6 +118,16 @@ def construir_contexto(
     base = np.array([238, 231, 218], dtype=float)
     tono_oscuro = np.array([120, 104, 86], dtype=float)
     tono_claro = np.array([255, 253, 246], dtype=float)
+
+    nombres_variantes = {
+        "hillshade.webp" if abs(f - 1.0) < 1e-9 else f"hillshade-{f:g}.webp"
+        for f in factores
+    }
+    for viejo in out_dir.glob("hillshade*.webp"):
+        if viejo.name not in nombres_variantes:
+            viejo.unlink()
+    for viejo in out_dir.glob("hillshade*.part"):
+        viejo.unlink()
 
     variantes = [{"factor": 0, "url": None}]
     for factor in factores:
@@ -174,6 +186,33 @@ def construir_contexto(
         f"rango={terreno['elevacionMin']}..{terreno['elevacionMax']} m, "
         f"{(out_dir / 'terreno.json').stat().st_size / 1024:.0f} KB"
     )
+
+
+def construir_contexto(
+    out_dir: Path,
+    bounds_meta: list,
+    cache_dir: Path,
+    pad: float = 0.05,
+    exag_base: float = 4.0,
+    factores: tuple[float, ...] = (0.5, 1.0, 1.5, 2.0),
+    grid_terreno: int = 129,
+) -> None:
+    final = out_dir.resolve()
+    staging = crear_staging(final)
+    try:
+        _construir_en_directorio(
+            staging,
+            bounds_meta,
+            cache_dir,
+            pad=pad,
+            exag_base=exag_base,
+            factores=factores,
+            grid_terreno=grid_terreno,
+        )
+        publicar_directorio(staging, final)
+    finally:
+        if staging.exists():
+            shutil.rmtree(staging, ignore_errors=True)
 
 
 def main() -> None:

@@ -6,10 +6,12 @@ import argparse
 import json
 import os
 import re
-import tempfile
+import shutil
 from pathlib import Path
 
 import duckdb
+
+from publicacion import crear_staging, publicar_directorio
 
 DEFAULT_SOURCE = os.environ.get("SIHCA_SOURCE")
 
@@ -299,8 +301,6 @@ def main() -> None:
                     raise SystemExit(f"CRS inconsistente en {ruta}: {crs_tabla} != {crs}")
 
     out_dir: Path = args.out
-    out_dir.mkdir(parents=True, exist_ok=True)
-    cortes_out = out_dir / "cortes"
 
     meta = {
         "ciudad": cfg["nombre"],
@@ -315,9 +315,12 @@ def main() -> None:
     tiene_global = [False]
     total_features = 0
 
-    with tempfile.TemporaryDirectory(prefix=".build-", dir=out_dir) as tmp:
-        tmp_dir = Path(tmp)
+    staging = crear_staging(out_dir)
+    try:
+        tmp_dir = staging
         tmp_cortes = tmp_dir / "cortes"
+        if tmp_cortes.exists():
+            shutil.rmtree(tmp_cortes)
         tmp_cortes.mkdir()
 
         for carpeta in cortes_dirs:
@@ -378,16 +381,10 @@ def main() -> None:
             encoding="utf-8",
         )
 
-        # Publicar sólo cuando todo se generó: reemplazar cortes, quitar sobrantes y al final meta.json.
-        cortes_out.mkdir(parents=True, exist_ok=True)
-        nuevos = sorted(tmp_cortes.glob("*.json"))
-        nombres = {p.name for p in nuevos}
-        for p in nuevos:
-            p.replace(cortes_out / p.name)
-        for viejo in cortes_out.glob("*.json"):
-            if viejo.name not in nombres:
-                viejo.unlink()
-        (tmp_dir / "meta.json").replace(out_dir / "meta.json")
+        publicar_directorio(staging, out_dir)
+    finally:
+        if staging.exists():
+            shutil.rmtree(staging, ignore_errors=True)
 
     print(f"Total: {total_features} rasgos, {len(meta['cortes'])} cortes, bounds={meta['bounds']}")
 
