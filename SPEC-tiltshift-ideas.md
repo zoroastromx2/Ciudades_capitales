@@ -24,7 +24,7 @@ El sitio conserva su arquitectura: Next.js estático, MapLibre + capa custom Thr
 
 - Crear un módulo puro `web/lib/sombra.ts` con dos piezas inspiradas en `src/gl/light.ts`:
   - `cuantizarCentroLuz(centro, sol, ancho, resolucion)`: construye la base ortonormal de la luz (este/oeste y arriba en el plano perpendicular al sol), calcula el tamaño de texel `2 * ancho / resolucion` y ajusta el centro de la cámara de sombra a múltiplos de texel en espacio de luz. Debe devolver el centro ajustado y la base; el resultado no depende de la cámara ni del orden de frames.
-  - `ControlSombra` (equivalente mínimo de `ShadowClock`): recibe `lugar` (ciudad/corte/geometría), `contenido` (versión de malla/terreno) y un reloj inyectable; devuelve `true` cuando toca regenerar el mapa, `false` si el contenido y la celda de luz no cambiaron, y difiere actualizaciones durante movimiento continuo (por ejemplo menos de 100 ms desde la última) marcando `tarde = true` para forzar una actualización final al terminar el gesto. Sin `performance.now()` oculto: el tiempo se inyecta para poder probarlo.
+  - `ControlSombra` (equivalente mínimo de `ShadowClock`): recibe `lugar` (ciudad/corte/geometría), `contenido` (versión de malla/terreno) y un reloj inyectable; devuelve `true` cuando toca regenerar el mapa, `false` si el contenido y la celda de luz no cambiaron, y difiere actualizaciones durante movimiento continuo (por ejemplo menos de 100 ms desde la última) para forzar una actualización final al terminar el gesto. Sin `performance.now()` oculto: el tiempo se inyecta para poder probarlo.
 - Integrar en `CapaManzanas3D.actualizarSol`:
   - La luz se coloca usando el centro cuantizado en espacio de luz y un radio de sombra estable derivado del mapa visible; el mapa de sombras conserva 1024 px y PCF actuales.
   - Durante zoom/paneo/rotación se limita la regeneración a ~10 Hz y se marca una actualización pendiente; al llegar `moveend`/`pitchend`/fin de zoom se hace la última actualización para que las sombras queden asentadas.
@@ -39,6 +39,7 @@ El sitio conserva su arquitectura: Next.js estático, MapLibre + capa custom Thr
 - Mejorar el shader con ideas adaptadas de `src/gl/facades.ts`:
   - **Antialias por derivadas:** usar `fwidth`/`dFdx-dFdy` sobre las coordenadas métricas de la ventana; cuando la ventana es menor que ~1 píxel, mezclar hacia la cobertura promedio en lugar de seguir dibujando un patrón de alta frecuencia que parpadea.
   - **Variación por edificio:** usar la semilla para variar ligeramente persianas/tono de vidrio y alineación de ventanas; no todas las fachadas idénticas.
+  - **Altura de piso visual:** un uniform `uAlturaPiso` (el mismo `alturaPiso` de `DatosEdificios`, que ya escala con la exageración) mantiene las filas de ventanas y la condición de planta baja alineadas con el número real de pisos simulados a cualquier exageración.
   - **Estilo por época:** un uniform entero `uEpoca` (colonial, tradicional, moderno, contemporáneo) actualizado al cambiar de corte/edificios, con proporciones y tratamientos distintos:
     - Colonial/tradicional: ventanas más verticales, marcos/rejillas sencillos y mayor contraste de muro; planta baja con vano más alto cuando aplica.
     - Moderno/contemporáneo: paños de vidrio más anchos, menos marco, variación de tono más fría y mayor continuidad horizontal.

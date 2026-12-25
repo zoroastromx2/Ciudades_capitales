@@ -90,6 +90,7 @@ export interface DatosEdificios {
   cantidadTriangulos: number;
   alturaMin: number;
   alturaMax: number;
+  alturaPiso: number;
   origenMercator: [number, number];
   escalaMercator: number;
   epoca: EpocaEdificios;
@@ -568,6 +569,7 @@ export function construirEdificiosSimulados(
   const origen = opciones.origen;
   const exageracion = limitarExageracion(opciones.exageracion);
   const factor = exageracion / EXAGERACION_DEFECTO;
+  const alturaPiso = ALTURA_PISO_M * factor;
   const epoca = obtenerEpoca(opciones.anio);
   const estilo = ESTILOS_EPOCA[epoca];
 
@@ -619,7 +621,7 @@ export function construirEdificiosSimulados(
         const base = Number.isFinite(baseBruta) ? baseBruta : 0;
 
         const pisos = pisosPara(estilo, hashBase, indiceLote + 1, dobleAreaLote / 2);
-        const alturaParedes = pisos * ALTURA_PISO_M * factor;
+        const alturaParedes = pisos * alturaPiso;
         const colorPared = colorHex(elegir(estilo.colores, azar(hashBase, 100 + indiceLote * 11)));
         const colorTecho = colorHex(elegir(estilo.coloresTejado, azar(hashBase, 200 + indiceLote * 13)));
         const usarDosAguas =
@@ -709,6 +711,7 @@ export function construirEdificiosSimulados(
     cantidadTriangulos: positions.length / 9,
     alturaMin: cantidadEdificios ? alturaMin : 0,
     alturaMax,
+    alturaPiso,
     origenMercator: [ox, oy],
     escalaMercator: metrosAMercator(origen[1]),
     epoca,

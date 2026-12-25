@@ -3,15 +3,6 @@
 
 export type VectorLuz = { x: number; y: number; z: number };
 
-export interface CentroLuz {
-  x: number;
-  y: number;
-  z: number;
-  derecha: [number, number, number];
-  arriba: [number, number, number];
-  texel: number;
-}
-
 function baseLuz(sol: VectorLuz): {
   direccion: [number, number, number];
   derecha: [number, number, number];
@@ -41,7 +32,7 @@ export function cuantizarCentroLuz(
   sol: VectorLuz,
   ancho: number,
   resolucion: number,
-): CentroLuz {
+): VectorLuz {
   const { direccion, derecha, arriba } = baseLuz(sol);
   const texel = ancho > 0 && resolucion > 0 ? ancho / resolucion : 1;
   const proyectar = (eje: [number, number, number]) =>
@@ -56,9 +47,6 @@ export function cuantizarCentroLuz(
     x: centro.x + derecha[0] * dr + arriba[0] * du + direccion[0] * dd,
     y: centro.y + derecha[1] * dr + arriba[1] * du + direccion[1] * dd,
     z: centro.z + derecha[2] * dr + arriba[2] * du + direccion[2] * dd,
-    derecha,
-    arriba,
-    texel,
   };
 }
 
@@ -68,7 +56,6 @@ export class ControlSombra {
   private lugar = "";
   private contenido = "";
   private estampa = -Infinity;
-  tarde = false;
 
   debeActualizar(
     lugar: string,
@@ -76,12 +63,8 @@ export class ControlSombra {
     ahoraMs: number,
     moviendo: boolean,
   ): boolean {
-    this.tarde = false;
     if (lugar === this.lugar && contenido === this.contenido) return false;
-    if (moviendo && ahoraMs - this.estampa < INTERVALO_SOMBRA_MS) {
-      this.tarde = true;
-      return false;
-    }
+    if (moviendo && ahoraMs - this.estampa < INTERVALO_SOMBRA_MS) return false;
     this.lugar = lugar;
     this.contenido = contenido;
     this.estampa = ahoraMs;
@@ -92,6 +75,5 @@ export class ControlSombra {
     this.lugar = "";
     this.contenido = "";
     this.estampa = -Infinity;
-    this.tarde = false;
   }
 }

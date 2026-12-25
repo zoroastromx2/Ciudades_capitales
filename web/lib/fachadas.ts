@@ -17,16 +17,18 @@ export function estiloNumerico(epoca: EpocaEdificios): number {
 
 export interface UniformesFachada {
   uEpoca: { value: number };
+  uAlturaPiso: { value: number };
 }
 
 export function crearUniformesFachada(): UniformesFachada {
-  return { uEpoca: { value: 0 } };
+  return { uEpoca: { value: 0 }, uAlturaPiso: { value: 3 } };
 }
 
 export const FACHADAS_FRAGMENT_CODE = `
         float sfPared = 1.0 - smoothstep(0.35, 0.65, abs(vNormalLocal.z));
         float sfAltura = vPosLocal.z - vFachada.y;
         if (sfPared > 0.01 && vFachada.z > 0.05 && sfAltura >= 0.0) {
+          float sfAlturaPiso = max(uAlturaPiso, 0.001);
           float sfAncho = 0.36;
           float sfAlto = 0.62;
           float sfModulo = 2.4;
@@ -41,9 +43,10 @@ export const FACHADAS_FRAGMENT_CODE = `
             sfAncho = 0.68; sfAlto = 0.58; sfModulo = 2.1;
             sfVidrio = vec3(0.095, 0.155, 0.185);
           }
-          float sfRel = sfAltura / 3.0;
+          float sfRel = sfAltura / sfAlturaPiso;
           float sfPisoActual = floor(sfRel);
-          bool sfLocal = uEpoca > 0 && vFachada.z >= 5.4 && sfPisoActual < 0.5;
+          float sfPisos = vFachada.z / sfAlturaPiso;
+          bool sfLocal = uEpoca > 0 && sfPisos >= 1.5 && sfPisoActual < 0.5;
           if (sfLocal) {
             sfAncho = uEpoca == 1 ? 0.62 : (uEpoca == 2 ? 0.74 : 0.80);
             sfAlto = 0.70;

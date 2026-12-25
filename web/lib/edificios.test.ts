@@ -161,6 +161,15 @@ describe("edificios simulados", () => {
     const grande = construirEdificiosSimulados(features, opciones(1993, 0.5), "escala");
     const plano = construirEdificiosSimulados(features, opciones(1993, 0), "escala");
     expect(grande.alturaMax).toBeCloseTo(normal.alturaMax * 5, 4);
+    expect(normal.alturaPiso).toBeCloseTo(ALTURA_PISO_M, 5);
+    expect(grande.alturaPiso).toBeCloseTo(ALTURA_PISO_M * 5, 5);
+    expect(plano.alturaPiso).toBe(0);
+    for (let i = 0; i < grande.fachadas.length; i += 3) {
+      if (grande.fachadas[i + 2] > 0) {
+        const pisos = grande.fachadas[i + 2] / grande.alturaPiso;
+        expect(pisos).toBeCloseTo(Math.round(pisos), 5);
+      }
+    }
     expect(plano.cantidadEdificios).toBe(normal.cantidadEdificios);
     expect(plano.alturaMin).toBe(0);
     expect(plano.alturaMax).toBe(0);

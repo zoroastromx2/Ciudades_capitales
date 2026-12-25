@@ -28,6 +28,7 @@ function mejorarFachadas(
 ): void {
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uEpoca = uniformes.uEpoca;
+    shader.uniforms.uAlturaPiso = uniformes.uAlturaPiso;
     shader.vertexShader = shader.vertexShader
       .replace(
         "varying vec3 vViewPosition;",
@@ -40,7 +41,7 @@ function mejorarFachadas(
     shader.fragmentShader = shader.fragmentShader
       .replace(
         "#include <common>",
-        "#include <common>\nvarying vec3 vPosLocal;\nvarying vec3 vNormalLocal;\nvarying vec3 vFachada;\nuniform int uEpoca;",
+        "#include <common>\nvarying vec3 vPosLocal;\nvarying vec3 vNormalLocal;\nvarying vec3 vFachada;\nuniform int uEpoca;\nuniform float uAlturaPiso;",
       )
       .replace(
         "#include <color_fragment>",
@@ -102,6 +103,7 @@ export class CapaManzanas3D implements CustomLayerInterface {
     this.camera = new THREE.Camera();
     this.scene = new THREE.Scene();
     this.controlSombra.reiniciar();
+    this.radioSombra = 0;
     this.uniformesFachada = crearUniformesFachada();
     map.on("movestart", this.alIniciarMovimiento);
     map.on("moveend", this.alTerminarMovimiento);
@@ -304,6 +306,7 @@ export class CapaManzanas3D implements CustomLayerInterface {
     this.geometria = geometria;
     this.cajas = datos.cajas;
     this.uniformesFachada.uEpoca.value = estiloNumerico(datos.epoca);
+    this.uniformesFachada.uAlturaPiso.value = Math.max(datos.alturaPiso, 0.001);
     this.mesh.geometry = geometria;
     this.mesh.visible = true;
     this.versionSombra++;
