@@ -83,6 +83,7 @@ describe("edificios simulados", () => {
     const c = construirEdificiosSimulados(features, opciones(1993), "MEXICALI:1993");
     expect(Array.from(a.positions)).toEqual(Array.from(b.positions));
     expect(Array.from(a.colors)).toEqual(Array.from(b.colors));
+    expect(Array.from(a.fachadas)).toEqual(Array.from(b.fachadas));
     expect(a.cantidadEdificios).toBe(b.cantidadEdificios);
     expect(Array.from(a.positions)).not.toEqual(Array.from(c.positions));
   });
@@ -98,6 +99,10 @@ describe("edificios simulados", () => {
     expect(datos.cantidadEdificios).toBeGreaterThanOrEqual(6);
     expect(datos.cantidadEdificios).toBeLessThanOrEqual(9);
     expect(datos.cantidadTriangulos).toBe(datos.positions.length / 9);
+    expect(datos.fachadas.length).toBe(datos.positions.length);
+    expect(Array.from(datos.fachadas).every(Number.isFinite)).toBe(true);
+    expect(Array.from(datos.fachadas).some((v) => v > 0)).toBe(true);
+    expect(Array.from(datos.fachadas).some((v) => v === 0)).toBe(true);
     expect(datos.cajas.length).toBe(datos.cantidadEdificios * 6);
     expect(Array.from(datos.cajas).every(Number.isFinite)).toBe(true);
     expect(Array.from(datos.positions).every(Number.isFinite)).toBe(true);
@@ -291,5 +296,6 @@ describe("edificios simulados", () => {
     expect(datos.cantidadTriangulos).toBe(datos.positions.length / 9);
     expect(datos.normals.length).toBe(datos.positions.length);
     expect(datos.colors.length).toBe(datos.positions.length);
+    expect(datos.fachadas.length).toBe(datos.positions.length);
   });
 });

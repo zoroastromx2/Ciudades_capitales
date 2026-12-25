@@ -83,6 +83,7 @@ export interface DatosEdificios {
   positions: Float32Array;
   normals: Float32Array;
   colors: Float32Array;
+  fachadas: Float32Array;
   cajas: Float32Array;
   cantidadManzanas: number;
   cantidadEdificios: number;
@@ -387,15 +388,19 @@ function colorHex(hex: string): Color {
   return color;
 }
 
+const SIN_FACHADA: Punto3 = [0, 0, 0];
+
 function agregarCara(
   positions: number[],
   normals: number[],
   colors: number[],
+  fachadas: number[],
   a: Punto3,
   b: Punto3,
   c: Punto3,
   color: Color,
   centro: Punto3,
+  fachada: Punto3 = SIN_FACHADA,
 ): void {
   const ux = b[0] - a[0];
   const uy = b[1] - a[1];
@@ -423,6 +428,7 @@ function agregarCara(
     positions.push(p[0], p[1], p[2]);
     normals.push(nx, ny, nz);
     colors.push(color.r, color.g, color.b);
+    fachadas.push(fachada[0], fachada[1], fachada[2]);
   }
 }
 
@@ -430,6 +436,7 @@ function agregarCubiertaPlana(
   positions: number[],
   normals: number[],
   colors: number[],
+  fachadas: number[],
   anillo: PuntoLocal[],
   z: number,
   color: Color,
@@ -447,11 +454,13 @@ function agregarCubiertaPlana(
       positions,
       normals,
       colors,
+      fachadas,
       [a[0], a[1], z],
       [b[0], b[1], z],
       [c[0], c[1], z],
       color,
       centro3,
+      SIN_FACHADA,
     );
   }
 }
@@ -460,11 +469,13 @@ function agregarParedes(
   positions: number[],
   normals: number[],
   colors: number[],
+  fachadas: number[],
   anillo: PuntoLocal[],
   zFondo: number,
   zTecho: number,
   color: Color,
   centro: PuntoLocal,
+  fachada: Punto3,
 ): void {
   const centro3: Punto3 = [centro[0], centro[1], (zFondo + zTecho) / 2];
   for (let i = 0; i < anillo.length; i++) {
@@ -475,8 +486,8 @@ function agregarParedes(
     const b0: Punto3 = [b[0], b[1], zFondo];
     const a1: Punto3 = [a[0], a[1], zTecho];
     const b1: Punto3 = [b[0], b[1], zTecho];
-    agregarCara(positions, normals, colors, a0, b0, b1, color, centro3);
-    agregarCara(positions, normals, colors, a0, b1, a1, color, centro3);
+    agregarCara(positions, normals, colors, fachadas, a0, b0, b1, color, centro3, fachada);
+    agregarCara(positions, normals, colors, fachadas, a0, b1, a1, color, centro3, fachada);
   }
 }
 
@@ -484,6 +495,7 @@ function agregarTechoDosAguas(
   positions: number[],
   normals: number[],
   colors: number[],
+  fachadas: number[],
   rect: NonNullable<Lote["rect"]>,
   zAlero: number,
   alturaTecho: number,
@@ -509,12 +521,12 @@ function agregarTechoDosAguas(
     const p3a: Punto3 = [p3[0], p3[1], zAlero];
     const r0a: Punto3 = [r0[0], r0[1], zCumbrera];
     const r1a: Punto3 = [r1[0], r1[1], zCumbrera];
-    agregarCara(positions, normals, colors, p0a, p1a, r1a, color, centro3);
-    agregarCara(positions, normals, colors, p0a, r1a, r0a, color, centro3);
-    agregarCara(positions, normals, colors, p2a, p3a, r0a, color, centro3);
-    agregarCara(positions, normals, colors, p2a, r0a, r1a, color, centro3);
-    agregarCara(positions, normals, colors, p0a, p3a, r0a, color, centro3);
-    agregarCara(positions, normals, colors, p1a, p2a, r1a, color, centro3);
+    agregarCara(positions, normals, colors, fachadas, p0a, p1a, r1a, color, centro3, SIN_FACHADA);
+    agregarCara(positions, normals, colors, fachadas, p0a, r1a, r0a, color, centro3, SIN_FACHADA);
+    agregarCara(positions, normals, colors, fachadas, p2a, p3a, r0a, color, centro3, SIN_FACHADA);
+    agregarCara(positions, normals, colors, fachadas, p2a, r0a, r1a, color, centro3, SIN_FACHADA);
+    agregarCara(positions, normals, colors, fachadas, p0a, p3a, r0a, color, centro3, SIN_FACHADA);
+    agregarCara(positions, normals, colors, fachadas, p1a, p2a, r1a, color, centro3, SIN_FACHADA);
   } else {
     const p0 = aLocal(u0, v0);
     const p1 = aLocal(u1, v0);
@@ -528,12 +540,12 @@ function agregarTechoDosAguas(
     const p3a: Punto3 = [p3[0], p3[1], zAlero];
     const r0a: Punto3 = [r0[0], r0[1], zCumbrera];
     const r1a: Punto3 = [r1[0], r1[1], zCumbrera];
-    agregarCara(positions, normals, colors, p0a, r0a, r1a, color, centro3);
-    agregarCara(positions, normals, colors, p0a, r1a, p3a, color, centro3);
-    agregarCara(positions, normals, colors, p1a, r0a, r1a, color, centro3);
-    agregarCara(positions, normals, colors, p1a, r1a, p2a, color, centro3);
-    agregarCara(positions, normals, colors, p0a, p1a, r0a, color, centro3);
-    agregarCara(positions, normals, colors, p3a, p2a, r1a, color, centro3);
+    agregarCara(positions, normals, colors, fachadas, p0a, r0a, r1a, color, centro3, SIN_FACHADA);
+    agregarCara(positions, normals, colors, fachadas, p0a, r1a, p3a, color, centro3, SIN_FACHADA);
+    agregarCara(positions, normals, colors, fachadas, p1a, r0a, r1a, color, centro3, SIN_FACHADA);
+    agregarCara(positions, normals, colors, fachadas, p1a, r1a, p2a, color, centro3, SIN_FACHADA);
+    agregarCara(positions, normals, colors, fachadas, p0a, p1a, r0a, color, centro3, SIN_FACHADA);
+    agregarCara(positions, normals, colors, fachadas, p3a, p2a, r1a, color, centro3, SIN_FACHADA);
   }
 }
 
@@ -562,6 +574,7 @@ export function construirEdificiosSimulados(
   const positions: number[] = [];
   const normals: number[] = [];
   const colors: number[] = [];
+  const fachadas: number[] = [];
   const cajas: number[] = [];
   let cantidadManzanas = 0;
   let cantidadEdificios = 0;
@@ -624,15 +637,22 @@ export function construirEdificiosSimulados(
             ? base - PROFUNDIDAD_CIMENTACION_M * Math.min(1, factor)
             : base;
         if (alturaParedes > 0) {
+          const fachadaPared: Punto3 = [
+            azar(hashBase, 500 + indiceLote * 19),
+            base,
+            alturaParedes,
+          ];
           agregarParedes(
             positions,
             normals,
             colors,
+            fachadas,
             anillo,
             zFondo,
             base + alturaParedes,
             colorPared,
             centroLocal,
+            fachadaPared,
           );
         }
         if (usarDosAguas && lote.rect) {
@@ -640,6 +660,7 @@ export function construirEdificiosSimulados(
             positions,
             normals,
             colors,
+            fachadas,
             lote.rect,
             base + alturaParedes,
             alturaTecho,
@@ -651,6 +672,7 @@ export function construirEdificiosSimulados(
             positions,
             normals,
             colors,
+            fachadas,
             anillo,
             base + alturaParedes,
             colorTecho,
@@ -680,6 +702,7 @@ export function construirEdificiosSimulados(
     positions: new Float32Array(positions),
     normals: new Float32Array(normals),
     colors: new Float32Array(colors),
+    fachadas: new Float32Array(fachadas),
     cajas: new Float32Array(cajas),
     cantidadManzanas,
     cantidadEdificios,

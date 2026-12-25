@@ -1,7 +1,15 @@
+// Integra ideas MIT de Tiltshift (sombra.ts/fachadas.ts); ver THIRD_PARTY_NOTICES.md.
 import type { CustomLayerInterface, CustomRenderMethodInput, Map as MapLibreMap } from "maplibre-gl";
 import * as THREE from "three";
 import type { DatosCapasVectoriales } from "./capasVectoriales";
 import type { DatosEdificios } from "./edificios";
+import {
+  crearUniformesFachada,
+  estiloNumerico,
+  FACHADAS_FRAGMENT_CODE,
+  type UniformesFachada,
+} from "./fachadas";
+import { ControlSombra, cuantizarCentroLuz } from "./sombra";
 import type { DatosTerreno } from "./terreno";
 
 export interface InfoCuadroEtiquetas {
@@ -14,40 +22,32 @@ export interface InfoCuadroEtiquetas {
   escalaMercator: number;
 }
 
-function mejorarFachadas(material: THREE.MeshLambertMaterial): void {
+function mejorarFachadas(
+  material: THREE.MeshLambertMaterial,
+  uniformes: UniformesFachada,
+): void {
   material.onBeforeCompile = (shader) => {
+    shader.uniforms.uEpoca = uniformes.uEpoca;
     shader.vertexShader = shader.vertexShader
       .replace(
         "varying vec3 vViewPosition;",
-        "varying vec3 vViewPosition;\nvarying vec3 vPosLocal;\nvarying vec3 vNormalLocal;",
+        "attribute vec3 fachadas;\nvarying vec3 vViewPosition;\nvarying vec3 vPosLocal;\nvarying vec3 vNormalLocal;\nvarying vec3 vFachada;",
       )
       .replace(
         "#include <begin_vertex>",
-        "#include <begin_vertex>\nvPosLocal = position;\nvNormalLocal = normal;",
+        "#include <begin_vertex>\nvPosLocal = position;\nvNormalLocal = normal;\nvFachada = fachadas;",
       );
     shader.fragmentShader = shader.fragmentShader
       .replace(
         "#include <common>",
-        "#include <common>\nvarying vec3 vPosLocal;\nvarying vec3 vNormalLocal;",
+        "#include <common>\nvarying vec3 vPosLocal;\nvarying vec3 vNormalLocal;\nvarying vec3 vFachada;\nuniform int uEpoca;",
       )
       .replace(
         "#include <color_fragment>",
-        `#include <color_fragment>
-        float esPared = 1.0 - smoothstep(0.35, 0.65, abs(vNormalLocal.z));
-        if (esPared > 0.01) {
-          float coordH = abs(vNormalLocal.x) > abs(vNormalLocal.y) ? vPosLocal.y : vPosLocal.x;
-          float h = fract(coordH / 2.8);
-          float v = fract(vPosLocal.z / 3.0);
-          float ventana = step(0.26, h) * step(h, 0.74) * step(0.30, v) * step(v, 0.74);
-          float marco = step(0.20, h) * step(h, 0.80) * step(0.25, v) * step(v, 0.79);
-          float luz = 0.85 + 0.15 * sin(vPosLocal.x * 0.37 + vPosLocal.y * 0.29 + vPosLocal.z * 0.21);
-          vec3 vidrio = vec3(0.075, 0.115, 0.135) * luz;
-          diffuseColor.rgb = mix(diffuseColor.rgb, vidrio, ventana * 0.82);
-          diffuseColor.rgb *= 1.0 - 0.12 * marco * (1.0 - ventana);
-        }`,
+        `#include <color_fragment>\n${FACHADAS_FRAGMENT_CODE}`,
       );
   };
-  material.customProgramCacheKey = () => "sihca-fachadas-v1";
+  material.customProgramCacheKey = () => "sihca-fachadas-v2";
 }
 
 export class CapaManzanas3D implements CustomLayerInterface {
@@ -84,14 +84,27 @@ export class CapaManzanas3D implements CustomLayerInterface {
   private factorTerreno = 1;
   private origenMercator?: [number, number];
   private escalaMercator = 1;
-  private sombrasSucias = true;
-  private sombraClave = "";
+  private versionSombra = 0;
   private radioSombra = 0;
+  private moviendo = false;
+  private controlSombra = new ControlSombra();
+  private uniformesFachada = crearUniformesFachada();
+  private readonly alIniciarMovimiento = () => {
+    this.moviendo = true;
+  };
+  private readonly alTerminarMovimiento = () => {
+    this.moviendo = false;
+    this.map?.triggerRepaint();
+  };
 
   onAdd(map: MapLibreMap, gl: WebGL2RenderingContext): void {
     this.map = map;
     this.camera = new THREE.Camera();
     this.scene = new THREE.Scene();
+    this.controlSombra.reiniciar();
+    this.uniformesFachada = crearUniformesFachada();
+    map.on("movestart", this.alIniciarMovimiento);
+    map.on("moveend", this.alTerminarMovimiento);
 
     const ambiente = new THREE.AmbientLight(0xfff8ec, 1.15);
     const sol = new THREE.DirectionalLight(0xfff2db, 2.4);
@@ -115,7 +128,7 @@ export class CapaManzanas3D implements CustomLayerInterface {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.shadowMap.autoUpdate = false;
-    this.sombrasSucias = true;
+    this.versionSombra++;
 
     this.materialTerreno = new THREE.MeshBasicMaterial({
       side: THREE.DoubleSide,
@@ -145,7 +158,7 @@ export class CapaManzanas3D implements CustomLayerInterface {
       vertexColors: true,
       side: THREE.DoubleSide,
     });
-    mejorarFachadas(this.material);
+    mejorarFachadas(this.material, this.uniformesFachada);
     this.mesh = new THREE.Mesh(new THREE.BufferGeometry(), this.material);
     this.mesh.frustumCulled = false;
     this.mesh.castShadow = true;
@@ -233,6 +246,10 @@ export class CapaManzanas3D implements CustomLayerInterface {
   }
 
   onRemove(): void {
+    this.map?.off("movestart", this.alIniciarMovimiento);
+    this.map?.off("moveend", this.alTerminarMovimiento);
+    this.moviendo = false;
+    this.controlSombra.reiniciar();
     this.texturaToken++;
     this.limpiarGeometria();
     this.limpiarTerreno();
@@ -260,6 +277,7 @@ export class CapaManzanas3D implements CustomLayerInterface {
     this.alFallarTextura = undefined;
     this.alCargarTextura = undefined;
     this.origenMercator = undefined;
+    this.map = undefined;
   }
 
   setDatos(datos: DatosEdificios | null): void {
@@ -281,12 +299,14 @@ export class CapaManzanas3D implements CustomLayerInterface {
     geometria.setAttribute("position", new THREE.BufferAttribute(datos.positions, 3));
     geometria.setAttribute("normal", new THREE.BufferAttribute(datos.normals, 3));
     geometria.setAttribute("color", new THREE.BufferAttribute(datos.colors, 3));
+    geometria.setAttribute("fachadas", new THREE.BufferAttribute(datos.fachadas, 3));
     geometria.computeBoundingSphere();
     this.geometria = geometria;
     this.cajas = datos.cajas;
+    this.uniformesFachada.uEpoca.value = estiloNumerico(datos.epoca);
     this.mesh.geometry = geometria;
     this.mesh.visible = true;
-    this.sombrasSucias = true;
+    this.versionSombra++;
     this.map?.triggerRepaint();
   }
 
@@ -309,7 +329,6 @@ export class CapaManzanas3D implements CustomLayerInterface {
     this.geometriaTerreno = geometria;
     this.terrenoMesh.geometry = geometria;
     if (this.sombraTerrenoMesh) this.sombraTerrenoMesh.geometry = geometria;
-    this.sombrasSucias = true;
     this.map?.triggerRepaint();
   }
 
@@ -347,7 +366,7 @@ export class CapaManzanas3D implements CustomLayerInterface {
     if (this.sombraTerrenoMesh) {
       this.sombraTerrenoMesh.visible = visible && !!this.geometriaTerreno;
     }
-    this.sombrasSucias = true;
+    this.versionSombra++;
     this.map?.triggerRepaint();
   }
 
@@ -398,7 +417,7 @@ export class CapaManzanas3D implements CustomLayerInterface {
       this.geometria = undefined;
     }
     this.cajas = undefined;
-    this.sombrasSucias = true;
+    this.versionSombra++;
     this.mesh.geometry = new THREE.BufferGeometry();
   }
 
@@ -412,7 +431,7 @@ export class CapaManzanas3D implements CustomLayerInterface {
     if (this.sombraTerrenoMesh) {
       this.sombraTerrenoMesh.geometry = new THREE.BufferGeometry();
     }
-    this.sombrasSucias = true;
+    this.versionSombra++;
   }
 
   private actualizarSol(px: number, py: number, escalaXY: number): void {
@@ -425,9 +444,15 @@ export class CapaManzanas3D implements CustomLayerInterface {
     const direccion = new THREE.Vector3(-0.55 * escalaXY, -0.55 * escalaXY, 0.63);
     if (direccion.lengthSq() < 1e-12) direccion.set(0, 0, 1);
     direccion.normalize();
-    const centro = new THREE.Vector3(px, py, 30);
-    sol.target.position.copy(centro);
-    sol.position.copy(centro).addScaledVector(direccion, 3500);
+    const centro = cuantizarCentroLuz(
+      { x: px, y: py, z: 30 },
+      { x: direccion.x, y: direccion.y, z: direccion.z },
+      radio * 2,
+      1024,
+    );
+    const centroLuz = new THREE.Vector3(centro.x, centro.y, centro.z);
+    sol.target.position.copy(centroLuz);
+    sol.position.copy(centroLuz).addScaledVector(direccion, 3500);
     if (Math.abs(radio - this.radioSombra) > 0.5) {
       const camara = sol.shadow.camera as THREE.OrthographicCamera;
       camara.left = -radio;
@@ -438,10 +463,16 @@ export class CapaManzanas3D implements CustomLayerInterface {
       this.radioSombra = radio;
     }
     sol.target.updateMatrixWorld();
-    const clave = `${px.toFixed(1)}|${py.toFixed(1)}|${escalaXY.toFixed(5)}|${radio.toFixed(0)}`;
-    if (clave !== this.sombraClave || this.sombrasSucias) {
-      this.sombraClave = clave;
-      this.sombrasSucias = false;
+    const lugar = `${centro.x.toFixed(2)}|${centro.y.toFixed(2)}|${centro.z.toFixed(2)}|${direccion.x.toFixed(5)}|${direccion.y.toFixed(5)}|${direccion.z.toFixed(5)}|${radio.toFixed(0)}`;
+    const ahora = typeof performance !== "undefined" ? performance.now() : Date.now();
+    if (
+      this.controlSombra.debeActualizar(
+        lugar,
+        String(this.versionSombra),
+        ahora,
+        this.moviendo,
+      )
+    ) {
       if (this.renderer) this.renderer.shadowMap.needsUpdate = true;
     }
   }

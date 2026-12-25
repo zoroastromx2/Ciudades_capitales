@@ -117,11 +117,12 @@ class TestDatosGenerados(unittest.TestCase):
             "app/page.tsx", "app/layout.tsx", "app/globals.css",
             "components/Mapa3D.tsx", "components/PanelCortes.tsx",
             "lib/capa3d.ts", "lib/capas.ts", "lib/capasVectoriales.ts", "lib/datos.ts",
-            "lib/edificios.ts", "lib/etiquetas.ts", "lib/mercator.ts",
-            "lib/terreno.ts", "lib/tipos.ts",
+            "lib/edificios.ts", "lib/etiquetas.ts", "lib/fachadas.ts", "lib/mercator.ts",
+            "lib/sombra.ts", "lib/terreno.ts", "lib/tipos.ts",
             "public/maplibre-gl-worker.js",
         ]:
             self.assertTrue((WEB / rel).is_file(), f"falta web/{rel}")
+        self.assertTrue((ROOT / "THIRD_PARTY_NOTICES.md").is_file(), "falta THIRD_PARTY_NOTICES.md")
         self.assertTrue((DATA / "ciudades.json").is_file(), "falta web/public/data/ciudades.json")
         for localidad, cortes in CORTES_ESPERADOS.items():
             for rel in [
