@@ -71,10 +71,11 @@ describe("construirCapasVectoriales", () => {
     expect(zRelleno).toBe(10 + DESPLAZAMIENTO_LLENADO_M);
     const zLinea = datos.lineas!.positions[2];
     expect(zLinea).toBe(10 + DESPLAZAMIENTO_LINEA_M);
-    // Un polígono cuadrado subdividido para seguir el relieve, y 4 bordes (líneas)
+    // Un polígono cuadrado subdividido para seguir el relieve, y bordes subdivididos
     expect(datos.rellenos!.positions.length).toBeGreaterThan(6 * 3);
     expect(datos.rellenos!.positions.length % 9).toBe(0);
-    expect(datos.lineas!.positions.length).toBe(4 * 2 * 3);
+    expect(datos.lineas!.positions.length).toBeGreaterThan(4 * 2 * 3);
+    expect(datos.lineas!.positions.length % 6).toBe(0);
     const color = new Color("#63a4c9");
     expect(datos.rellenos!.colors[0]).toBeCloseTo(color.r, 6);
     expect(datos.rellenos!.colors[1]).toBeCloseTo(color.g, 6);
@@ -92,7 +93,8 @@ describe("construirCapasVectoriales", () => {
     expect(datos.rellenos).toBeNull();
     expect(datos.cantidadLineas).toBe(1);
     expect(datos.lineas).not.toBeNull();
-    expect(datos.lineas!.positions.length).toBe(2 * 2 * 3);
+    // Las dos líneas superan 100 m, así que cada una se subdivide en dos.
+    expect(datos.lineas!.positions.length).toBe(4 * 2 * 3);
     const gris = new Color("#4f4f4f");
     expect(datos.lineas!.colors[0]).toBeCloseTo(gris.r, 6);
   });
@@ -114,18 +116,74 @@ describe("construirCapasVectoriales", () => {
     expect(Math.min(...zs)).toBeGreaterThanOrEqual(DESPLAZAMIENTO_LLENADO_M - 1e-3);
   });
 
-  it("subdivide polígonos grandes para seguir el relieve también por dentro", () => {
+  it("subdivide rellenos y bordes grandes y muestrea la elevación en los puntos nuevos", () => {
     const grande = poligono("100", 0.01);
+    const elevacion = (lon: number, lat: number) =>
+      ((lon - origen[0]) * 100000) ** 2 + ((lat - origen[1]) * 100000) ** 2;
     const datos = construirCapasVectoriales([grande], {
       origen,
       capasVisibles: new Set(["100"]),
       capasPorLayer: capas,
-      elevacion: (lon) => (lon - origen[0]) * 100000,
+      elevacion,
     });
     expect(datos.rellenos).not.toBeNull();
+    expect(datos.lineas).not.toBeNull();
     // Un cuadrado de 2 triángulos daría 18 números; subdividido tiene muchos más.
     expect(datos.rellenos!.positions.length).toBeGreaterThan(6 * 3);
     expect(datos.rellenos!.positions.length % 9).toBe(0);
+    expect(datos.lineas!.positions.length).toBeGreaterThan(4 * 2 * 3);
+    const alturas = new Set<number>();
+    for (let i = 2; i < datos.rellenos!.positions.length; i += 3) {
+      alturas.add(Number(datos.rellenos!.positions[i].toFixed(3)));
+    }
+    // Solo las alturas de las esquinas darían 4 valores; los puntos medios agregan más.
+    expect(alturas.size).toBeGreaterThan(4);
+
+    // Triángulo con la hipotenusa más larga (> 100 m) y elevación no lineal:
+    // el punto medio debe muestrear la elevación en su lon/lat interpolada.
+    const [lon0, lat0] = origen;
+    const lon1 = lon0 + 0.001;
+    const lat2 = lat0 + 0.001;
+    const triangulo: Feature = {
+      type: "Feature",
+      properties: { layer: "100" },
+      geometry: {
+        type: "Polygon",
+        coordinates: [[[lon0, lat0], [lon1, lat0], [lon0, lat2], [lon0, lat0]]],
+      },
+    };
+    const conTriangulo = construirCapasVectoriales([triangulo], {
+      origen,
+      capasVisibles: new Set(["100"]),
+      capasPorLayer: capas,
+      elevacion,
+    });
+    const zEsperado = elevacion((lon0 + lon1) / 2, (lat0 + lat2) / 2) + DESPLAZAMIENTO_LLENADO_M;
+    const zs = [];
+    for (let i = 2; i < conTriangulo.rellenos!.positions.length; i += 3) {
+      zs.push(conTriangulo.rellenos!.positions[i]);
+    }
+    expect(zs.some((z) => Math.abs(z - zEsperado) < 0.01)).toBe(true);
+  });
+
+  it("respeta el límite de 100 m al subdividir", () => {
+    const abajo = construirCapasVectoriales([poligono("100", 0.0006)], {
+      origen,
+      capasVisibles: new Set(["100"]),
+      capasPorLayer: capas,
+      elevacion: () => 0,
+    });
+    const arriba = construirCapasVectoriales([poligono("100", 0.0007)], {
+      origen,
+      capasVisibles: new Set(["100"]),
+      capasPorLayer: capas,
+      elevacion: () => 0,
+    });
+    // Lado menor a 71 m (diagonal < 100 m): no divide; lado de 0.0007 supera 100 m en diagonal.
+    expect(abajo.rellenos!.positions.length).toBe(6 * 3);
+    expect(arriba.rellenos!.positions.length).toBeGreaterThan(6 * 3);
+    expect(abajo.lineas!.positions.length).toBe(4 * 2 * 3);
+    expect(arriba.lineas!.positions.length).toBe(4 * 2 * 3);
   });
 
   it("devuelve origen Mercator y escala aunque no haya geometrías", () => {

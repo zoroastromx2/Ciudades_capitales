@@ -69,6 +69,8 @@ describe("validación de datos", () => {
     expect(esMeta(meta)).toBe(true);
     expect(esMeta({ ...meta, cortes: [] })).toBe(false);
     expect(esMeta({ ...meta, cortes: [{ ...corte, capas: "x" }] })).toBe(false);
+    expect(esMeta({ ...meta, bounds: [[], []] })).toBe(false);
+    expect(esMeta({ ...meta, bounds: [[21.8, "x"], [22, -102.2]] })).toBe(false);
     expect(esMeta(null)).toBe(false);
 
     const feature = {
@@ -80,5 +82,23 @@ describe("validación de datos", () => {
     expect(esFeatureCollection({ type: "FeatureCollection" })).toBe(false);
     expect(esFeatureCollection({ type: "FeatureCollection", features: [{ properties: {} }] })).toBe(false);
     expect(esFeatureCollection({ type: "FeatureCollection", features: [null] })).toBe(false);
+    expect(
+      esFeatureCollection({
+        type: "FeatureCollection",
+        features: [{ ...feature, geometry: { type: "Polygon", coordinates: null } }],
+      }),
+    ).toBe(false);
+    expect(
+      esFeatureCollection({
+        type: "FeatureCollection",
+        features: [{ ...feature, geometry: { type: "Polygon", coordinates: [[[0, "x"], [1, 0]]] } }],
+      }),
+    ).toBe(false);
+    expect(
+      esFeatureCollection({
+        type: "FeatureCollection",
+        features: [{ ...feature, geometry: { type: "Point", coordinates: [[0, 0]] } }],
+      }),
+    ).toBe(false);
   });
 });

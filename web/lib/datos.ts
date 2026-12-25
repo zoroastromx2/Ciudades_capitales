@@ -10,15 +10,61 @@ function esObjeto(valor: unknown): valor is Record<string, unknown> {
   return typeof valor === "object" && valor !== null;
 }
 
+function esNumero(valor: unknown): valor is number {
+  return typeof valor === "number" && Number.isFinite(valor);
+}
+
+function esBounds(valor: unknown): boolean {
+  return (
+    Array.isArray(valor) &&
+    valor.length === 2 &&
+    valor.every(
+      (p) => Array.isArray(p) && p.length === 2 && p.every(esNumero),
+    )
+  );
+}
+
+function esPunto(valor: unknown): boolean {
+  return Array.isArray(valor) && valor.length >= 2 && valor.every(esNumero);
+}
+
+function esListaPuntos(valor: unknown): boolean {
+  return Array.isArray(valor) && valor.every(esPunto);
+}
+
+function esPoligonoCoords(valor: unknown): boolean {
+  return Array.isArray(valor) && valor.every(esListaPuntos);
+}
+
+function esGeometria(valor: unknown): boolean {
+  if (!esObjeto(valor) || typeof valor.type !== "string") return false;
+  const coords = valor.coordinates;
+  switch (valor.type) {
+    case "Point":
+      return esPunto(coords);
+    case "MultiPoint":
+    case "LineString":
+      return esListaPuntos(coords);
+    case "MultiLineString":
+      return Array.isArray(coords) && coords.every(esListaPuntos);
+    case "Polygon":
+      return esPoligonoCoords(coords);
+    case "MultiPolygon":
+      return Array.isArray(coords) && coords.every(esPoligonoCoords);
+    default:
+      return false;
+  }
+}
+
 export function esHillshadeMeta(valor: unknown): valor is HillshadeMeta {
   return (
     esObjeto(valor) &&
-    Array.isArray(valor.bounds) &&
+    esBounds(valor.bounds) &&
     Array.isArray(valor.variantes) &&
     valor.variantes.every(
       (v) =>
         esObjeto(v) &&
-        typeof v.factor === "number" &&
+        esNumero(v.factor) &&
         (v.url === null || typeof v.url === "string"),
     )
   );
@@ -27,11 +73,12 @@ export function esHillshadeMeta(valor: unknown): valor is HillshadeMeta {
 export function esTerrenoDem(valor: unknown): valor is TerrenoDem {
   return (
     esObjeto(valor) &&
-    Array.isArray(valor.bounds) &&
+    esBounds(valor.bounds) &&
     Array.isArray(valor.elevaciones) &&
-    typeof valor.ancho === "number" &&
-    typeof valor.alto === "number" &&
-    typeof valor.elevacionBase === "number"
+    valor.elevaciones.every(esNumero) &&
+    esNumero(valor.ancho) &&
+    esNumero(valor.alto) &&
+    esNumero(valor.elevacionBase)
   );
 }
 
@@ -66,8 +113,7 @@ export function esMeta(valor: unknown): valor is Meta {
     esObjeto(valor) &&
     typeof valor.ciudad === "string" &&
     typeof valor.localidad === "string" &&
-    Array.isArray(valor.bounds) &&
-    valor.bounds.length === 2 &&
+    esBounds(valor.bounds) &&
     Array.isArray(valor.cortes) &&
     valor.cortes.length > 0 &&
     valor.cortes.every(esCorteMeta)
@@ -84,9 +130,7 @@ export function esFeatureCollection(valor: unknown): valor is FeatureCollection 
         esObjeto(f) &&
         esObjeto(f.properties) &&
         typeof f.properties.layer === "string" &&
-        esObjeto(f.geometry) &&
-        typeof f.geometry.type === "string" &&
-        "coordinates" in f.geometry,
+        esGeometria(f.geometry),
     )
   );
 }

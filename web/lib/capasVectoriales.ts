@@ -127,9 +127,17 @@ export function construirCapasVectoriales(
     lon2: number,
     lat2: number,
     color: Color,
+    profundidad = 0,
   ) => {
     const [x1, y1] = aMetrosLocales(lon1, lat1, origen);
     const [x2, y2] = aMetrosLocales(lon2, lat2, origen);
+    if (Math.hypot(x2 - x1, y2 - y1) > LADO_MAX_LLENADO_M && profundidad < 8) {
+      const lonMedio = (lon1 + lon2) / 2;
+      const latMedio = (lat1 + lat2) / 2;
+      agregarLinea(lon1, lat1, lonMedio, latMedio, color, profundidad + 1);
+      agregarLinea(lonMedio, latMedio, lon2, lat2, color, profundidad + 1);
+      return;
+    }
     const z1 = elevacion(lon1, lat1) + DESPLAZAMIENTO_LINEA_M;
     const z2 = elevacion(lon2, lat2) + DESPLAZAMIENTO_LINEA_M;
     posLinea.push(x1, y1, z1, x2, y2, z2);

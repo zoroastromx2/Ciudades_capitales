@@ -18,6 +18,7 @@ export default function Home() {
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [errorMapa, setErrorMapa] = useState<string | null>(null);
+  const [errorRelieve, setErrorRelieve] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
   const [reproduciendo, setReproduciendo] = useState(false);
   const [vista3D, setVista3D] = useState(false);
@@ -98,9 +99,9 @@ export default function Home() {
       let fc = cacheRef.current.get(objetivo.corte);
       if (!fc) {
         fc = await cargarCorte(objetivo.corte);
+        if (token !== tokenRef.current) return false;
         cacheRef.current.set(objetivo.corte, fc);
       }
-      if (token !== tokenRef.current) return false;
       setDatos(fc);
       setIdx(indice);
       corteActualRef.current = indice;
@@ -154,7 +155,7 @@ export default function Home() {
   }
 
   const corteMeta = meta.cortes[idx];
-  const mensajeEstado = errorMapa ?? error ?? aviso;
+  const mensajeEstado = error ?? errorMapa ?? errorRelieve ?? aviso;
 
   return (
     <div id="app">
@@ -198,11 +199,16 @@ export default function Home() {
         }}
         onCambiarVista3D={() => setVista3D((v) => !v)}
         onCambiarExageracion={(valor) => setExageracion(limitarExageracion(valor))}
-        onCambiarFactorRelieve={(valor) => setFactorRelieve(limitarFactorRelieve(valor))}
+        onCambiarFactorRelieve={(valor) => {
+          const factor = limitarFactorRelieve(valor);
+          setFactorRelieve(factor);
+          if (factor === 0) setErrorRelieve(null);
+        }}
         onReencuadrar={() => setResetKey((v) => v + 1)}
         onCambiarFondo={(mapaBase) => {
           setMostrarMapaBase(mapaBase);
           setAviso(null);
+          if (mapaBase) setErrorRelieve(null);
         }}
       />
       <main id="mapa-wrap">
@@ -224,8 +230,8 @@ export default function Home() {
             setAviso("No se pudo cargar el mapa base; se muestra el relieve local.");
           }}
           onFalloWebGL={(mensaje) => setErrorMapa(mensaje)}
-          onFalloRelieve={() => setErrorMapa("No se pudo cargar la imagen de relieve.")}
-          onCargarRelieve={() => setErrorMapa(null)}
+          onFalloRelieve={() => setErrorRelieve("No se pudo cargar la imagen de relieve.")}
+          onCargarRelieve={() => setErrorRelieve(null)}
           onSeleccion={setSeleccion}
         />
         {seleccion ? (
@@ -233,7 +239,7 @@ export default function Home() {
             {seleccion}
           </div>
         ) : null}
-        <div id="estado" className={`estado${mensajeEstado ? " visible" : ""}${error || errorMapa ? " error" : ""}`} role="status" aria-live="polite">
+        <div id="estado" className={`estado${mensajeEstado ? " visible" : ""}${error || errorMapa || errorRelieve ? " error" : ""}`} role="status" aria-live="polite">
           {mensajeEstado}
         </div>
       </main>
