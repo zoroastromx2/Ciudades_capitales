@@ -2,6 +2,19 @@ export interface IndiceEdificios {
   cajas: Float32Array;
   celda: number;
   celdas: Map<string, number[]>;
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+}
+
+export interface LimitesTerreno {
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+  minZ: number;
+  maxZ: number;
 }
 
 export function construirIndiceEdificios(
@@ -11,8 +24,16 @@ export function construirIndiceEdificios(
   if (!Number.isFinite(celda) || celda <= 0 || cajas.length < 6) return null;
   const celdas = new Map<string, number[]>();
   const cantidad = Math.floor(cajas.length / 6);
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
   for (let i = 0; i < cantidad; i++) {
     const k = i * 6;
+    if (cajas[k] < minX) minX = cajas[k];
+    if (cajas[k + 1] < minY) minY = cajas[k + 1];
+    if (cajas[k + 3] > maxX) maxX = cajas[k + 3];
+    if (cajas[k + 4] > maxY) maxY = cajas[k + 4];
     const cx0 = Math.floor(cajas[k] / celda);
     const cx1 = Math.floor(cajas[k + 3] / celda);
     const cy0 = Math.floor(cajas[k + 1] / celda);
@@ -26,7 +47,7 @@ export function construirIndiceEdificios(
       }
     }
   }
-  return { cajas, celda, celdas };
+  return { cajas, celda, celdas, minX, minY, maxX, maxY };
 }
 
 export function rayoIntersecaCaja(
@@ -174,6 +195,119 @@ export function terrenoOcluye(
     const z = oz + dz * t;
     const h = elevacionLocal(x, y);
     if (Number.isFinite(h) && z < h - 0.05) return true;
+  }
+  return false;
+}
+
+export function muestrearCajaEtiqueta(
+  x: number,
+  y: number,
+  ancho: number,
+  alto: number,
+  rotacion: number,
+): [number, number][] {
+  if (ancho <= 0 || alto <= 0) return [[x, y]];
+  const columnas = Math.max(3, Math.min(5, Math.ceil(ancho / 25)));
+  const filas = 3;
+  const rad = (rotacion * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  const muestras: [number, number][] = [];
+  for (let fila = 0; fila < filas; fila++) {
+    const v = -alto * (fila / (filas - 1));
+    for (let col = 0; col < columnas; col++) {
+      const u = (ancho * col) / (columnas - 1);
+      muestras.push([x + u * cos - v * sin, y + u * sin + v * cos]);
+    }
+  }
+  // Centro primero: suele detectar solapes antes y ahorra muestras.
+  muestras.sort((a, b) => {
+    const da = Math.hypot(a[0] - (x + (ancho / 2) * cos + (alto / 2) * sin), a[1] - (y + (ancho / 2) * sin - (alto / 2) * cos));
+    const db = Math.hypot(b[0] - (x + (ancho / 2) * cos + (alto / 2) * sin), b[1] - (y + (ancho / 2) * sin - (alto / 2) * cos));
+    return da - db;
+  });
+  return muestras;
+}
+
+export function edificioEnRayo(
+  indice: IndiceEdificios,
+  origen: readonly [number, number, number],
+  direccion: readonly [number, number, number],
+): boolean {
+  const { minX, minY, maxX, maxY } = indice;
+  const [ox, oy, oz] = origen;
+  const [dx, dy, dz] = direccion;
+  let t0 = 0;
+  let t1 = Infinity;
+  const ejes: [number, number, number, number][] = [
+    [ox, dx, minX, maxX],
+    [oy, dy, minY, maxY],
+  ];
+  for (const [o, d, min, max] of ejes) {
+    if (Math.abs(d) < 1e-12) {
+      if (o < min || o > max) return false;
+      continue;
+    }
+    let a = (min - o) / d;
+    let b = (max - o) / d;
+    if (a > b) [a, b] = [b, a];
+    if (a > t0) t0 = a;
+    if (b < t1) t1 = b;
+    if (t0 > t1) return false;
+  }
+  if (!(t1 > 0)) return false;
+  const inicio = Math.max(0, t0);
+  if (inicio >= t1) return false;
+  const origenCorte: [number, number, number] = [
+    ox + dx * inicio,
+    oy + dy * inicio,
+    oz + dz * inicio,
+  ];
+  return edificioDelante(indice, origenCorte, direccion, t1 - inicio, 0.01);
+}
+
+export function rayoAlcanzaTerreno(
+  origen: readonly [number, number, number],
+  direccion: readonly [number, number, number],
+  elevacionLocal: (x: number, y: number) => number,
+  limites: LimitesTerreno,
+): boolean {
+  const [ox, oy, oz] = origen;
+  const [dx, dy, dz] = direccion;
+  let t0 = 0;
+  let t1 = Infinity;
+  const ejes2d: [number, number, number, number][] = [
+    [ox, dx, limites.minX, limites.maxX],
+    [oy, dy, limites.minY, limites.maxY],
+  ];
+  for (const [o, d, min, max] of ejes2d) {
+    if (Math.abs(d) < 1e-12) {
+      if (o < min || o > max) return false;
+      continue;
+    }
+    let a = (min - o) / d;
+    let b = (max - o) / d;
+    if (a > b) [a, b] = [b, a];
+    if (a > t0) t0 = a;
+    if (b < t1) t1 = b;
+    if (t0 > t1) return false;
+  }
+  if (!(t1 > 0)) return false;
+  const inicio = Math.max(0, t0);
+  if (inicio >= t1) return false;
+  const z0 = oz + dz * inicio;
+  const z1 = oz + dz * t1;
+  if (Math.min(z0, z1) > limites.maxZ + 0.01) return false;
+  if (Math.max(z0, z1) < limites.minZ - 0.01) return true;
+  if (z0 > limites.maxZ && z1 < limites.minZ) return true;
+  const pasos = Math.max(12, Math.min(96, Math.ceil((t1 - inicio) / 30)));
+  for (let i = 0; i <= pasos; i++) {
+    const t = inicio + ((t1 - inicio) * i) / pasos;
+    const x = ox + dx * t;
+    const y = oy + dy * t;
+    const z = oz + dz * t;
+    const h = elevacionLocal(x, y);
+    if (Number.isFinite(h) && z <= h + 0.01) return true;
   }
   return false;
 }

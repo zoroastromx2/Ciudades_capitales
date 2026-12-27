@@ -1,6 +1,6 @@
 # Spec Delta: etiquetas apoyadas y ocultas por el terreno/edificios — V12
 
-Status: implemented
+Status: implemented (ampliado por V13 `SPEC-etiquetas-caja-completa.md` para evaluar toda la caja de texto y el horizonte)
 
 ## Objetivo
 

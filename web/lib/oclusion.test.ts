@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   construirIndiceEdificios,
   edificioDelante,
+  edificioEnRayo,
+  muestrearCajaEtiqueta,
+  rayoAlcanzaTerreno,
   rayoIntersecaCaja,
   recorrerCeldasSegmento,
   terrenoOcluye,
@@ -85,5 +88,51 @@ describe("oclusión de etiquetas", () => {
     expect(terrenoOcluye(origen, dir, 100, () => 15)).toBe(true);
     expect(terrenoOcluye(origen, dir, 100, (x) => (x > 40 && x < 60 ? 20 : 0))).toBe(true);
     expect(terrenoOcluye(origen, dir, 100, (x) => (x > 40 && x < 60 ? 5 : 0))).toBe(false);
+  });
+
+  it("detecta edificios en cualquier punto del rayo, aunque estén detrás del ancla", () => {
+    const indice = construirIndiceEdificios(cajas([60, -5, 0, 70, 5, 10]), 20)!;
+    expect(edificioEnRayo(indice, [0, 0, 5], [1, 0, 0])).toBe(true);
+    expect(edificioEnRayo(indice, [0, 0, 5], [0, 1, 0])).toBe(false);
+    expect(edificioEnRayo(indice, [0, 0, 5], [1, 0, -1])).toBe(false);
+    expect(edificioEnRayo(indice, [80, 0, 5], [1, 0, 0])).toBe(false);
+  });
+
+  it("muestrea toda la caja rotada de la etiqueta", () => {
+    const sinRotar = muestrearCajaEtiqueta(100, 200, 60, 15, 0);
+    expect(sinRotar).toHaveLength(9);
+    expect(Math.min(...sinRotar.map(([x]) => x))).toBe(100);
+    expect(Math.max(...sinRotar.map(([x]) => x))).toBe(160);
+    expect(Math.min(...sinRotar.map(([, y]) => y))).toBe(185);
+    expect(Math.max(...sinRotar.map(([, y]) => y))).toBe(200);
+
+    const rot = 30;
+    const rotadas = muestrearCajaEtiqueta(100, 200, 120, 12, rot);
+    expect(rotadas.length).toBe(15);
+    const rad = (rot * Math.PI) / 180;
+    const cos = Math.cos(rad);
+    const sin = Math.sin(rad);
+    for (const [sx, sy] of rotadas) {
+      const dx = sx - 100;
+      const dy = sy - 200;
+      const u = dx * cos + dy * sin;
+      const v = -dx * sin + dy * cos;
+      expect(u).toBeGreaterThanOrEqual(-0.001);
+      expect(u).toBeLessThanOrEqual(120.001);
+      expect(v).toBeGreaterThanOrEqual(-12.001);
+      expect(v).toBeLessThanOrEqual(0.001);
+    }
+  });
+
+  it("detecta si un rayo de muestra alcanza el terreno o queda en el cielo", () => {
+    const limites = { minX: -100, maxX: 100, minY: -100, maxY: 100, minZ: 0, maxZ: 20 };
+    const plano = () => 5;
+    const colina = () => 35;
+    expect(rayoAlcanzaTerreno([0, 0, 30], [0, 0, -1], plano, limites)).toBe(true);
+    expect(rayoAlcanzaTerreno([0, 0, 30], [0, 0, 1], plano, limites)).toBe(false);
+    expect(rayoAlcanzaTerreno([0, 0, 30], [1, 0, 0], plano, limites)).toBe(false);
+    expect(rayoAlcanzaTerreno([0, 0, 30], [1, 0, 0], colina, { ...limites, maxZ: 50 })).toBe(true);
+    expect(rayoAlcanzaTerreno([200, 0, 30], [-1, 0, -0.5], plano, limites)).toBe(true);
+    expect(rayoAlcanzaTerreno([200, 0, 30], [1, 0, -0.5], plano, limites)).toBe(false);
   });
 });

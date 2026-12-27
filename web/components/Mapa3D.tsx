@@ -19,7 +19,7 @@ import {
   type DatosEdificios,
   type InfoEdificio,
 } from "@/lib/edificios";
-import { metrosLocalesALonLat } from "@/lib/mercator";
+import { aMetrosLocales, metrosLocalesALonLat } from "@/lib/mercator";
 import { construirTerreno, muestrearElevacion } from "@/lib/terreno";
 import type {
   CapaMeta,
@@ -64,6 +64,8 @@ interface EtiquetaDom {
   x: number;
   y: number;
   rotacion: number;
+  ancho: number;
+  alto: number;
   colisionVisible: boolean;
   oculta: boolean;
 }
@@ -188,6 +190,9 @@ export default function Mapa3D({
             y,
             ancho,
             alto,
+            item.ancho,
+            item.alto,
+            item.rotacion,
           ) ?? false;
         item.oculta = oculta;
         item.el.dataset.oculta = oculta ? "1" : "0";
@@ -213,6 +218,8 @@ export default function Mapa3D({
       if (item.el.style.display === "none") continue;
       const w = item.el.offsetWidth;
       const h = item.el.offsetHeight;
+      item.ancho = w;
+      item.alto = h;
       if (w <= 0 || h <= 0) continue;
       candidatas[i].caja = cajaEtiqueta(item.x, item.y, w, h, item.rotacion);
     }
@@ -231,6 +238,9 @@ export default function Mapa3D({
             item.y,
             ancho,
             alto,
+            item.ancho,
+            item.alto,
+            item.rotacion,
           ) ?? false;
         item.oculta = oculta;
         item.el.dataset.oculta = oculta ? "1" : "0";
@@ -472,10 +482,29 @@ export default function Mapa3D({
         (meta.bounds[0][0] + meta.bounds[1][0]) / 2,
       ];
       const factor = factorRelieve;
-      capa.setTerrenoOclusion((x, y) => {
-        const [lon, lat] = metrosLocalesALonLat(x, y, origen);
-        return (muestrearElevacion(terreno, lon, lat) - terreno.elevacionBase) * factor;
-      });
+      const [[latMin, lonMin], [latMax, lonMax]] = terreno.bounds;
+      const esquinas = [
+        aMetrosLocales(lonMin, latMin, origen),
+        aMetrosLocales(lonMax, latMin, origen),
+        aMetrosLocales(lonMin, latMax, origen),
+        aMetrosLocales(lonMax, latMax, origen),
+      ];
+      const xs = esquinas.map(([x]) => x);
+      const ys = esquinas.map(([, y]) => y);
+      capa.setTerrenoOclusion(
+        (x, y) => {
+          const [lon, lat] = metrosLocalesALonLat(x, y, origen);
+          return (muestrearElevacion(terreno, lon, lat) - terreno.elevacionBase) * factor;
+        },
+        {
+          minX: Math.min(...xs),
+          maxX: Math.max(...xs),
+          minY: Math.min(...ys),
+          maxY: Math.max(...ys),
+          minZ: (terreno.elevacionMin - terreno.elevacionBase) * factor,
+          maxZ: (terreno.elevacionMax - terreno.elevacionBase) * factor,
+        },
+      );
     } else {
       capa.setTerrenoOclusion(null);
     }
@@ -591,6 +620,8 @@ export default function Mapa3D({
         x: Number.NaN,
         y: Number.NaN,
         rotacion: dato.rotacion,
+        ancho: 0,
+        alto: 0,
         colisionVisible: false,
         oculta: false,
       };

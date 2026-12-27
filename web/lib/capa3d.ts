@@ -11,9 +11,12 @@ import {
 } from "./fachadas";
 import {
   construirIndiceEdificios,
-  edificioDelante,
+  edificioEnRayo,
+  muestrearCajaEtiqueta,
+  rayoAlcanzaTerreno,
   terrenoOcluye,
   type IndiceEdificios,
+  type LimitesTerreno,
 } from "./oclusion";
 import { ControlSombra, cuantizarCentroLuz } from "./sombra";
 import type { DatosTerreno } from "./terreno";
@@ -76,6 +79,7 @@ export class CapaManzanas3D implements CustomLayerInterface {
   private cajas?: Float32Array;
   private indiceEdificios?: IndiceEdificios;
   private elevacionTerreno?: (x: number, y: number) => number;
+  private terrenoLimites?: LimitesTerreno;
   private terrenoVisible = false;
   private oclusionP0 = new THREE.Vector3();
   private oclusionP1 = new THREE.Vector3();
@@ -334,6 +338,7 @@ export class CapaManzanas3D implements CustomLayerInterface {
     this.origenMercator = undefined;
     this.indiceEdificios = undefined;
     this.elevacionTerreno = undefined;
+    this.terrenoLimites = undefined;
     this.terrenoVisible = false;
     this.map = undefined;
   }
@@ -431,8 +436,34 @@ export class CapaManzanas3D implements CustomLayerInterface {
     this.map?.triggerRepaint();
   }
 
-  setTerrenoOclusion(elevacionLocal: ((x: number, y: number) => number) | null): void {
+  setTerrenoOclusion(
+    elevacionLocal: ((x: number, y: number) => number) | null,
+    limites: LimitesTerreno | null = null,
+  ): void {
     this.elevacionTerreno = elevacionLocal ?? undefined;
+    this.terrenoLimites = limites ?? undefined;
+  }
+
+  private rayoLocalEnPixel(
+    px: number,
+    py: number,
+    ancho: number,
+    alto: number,
+  ): { origen: [number, number, number]; direccion: [number, number, number] } | null {
+    if (!this.mesh || ancho <= 0 || alto <= 0) return null;
+    const ndcX = (px / ancho) * 2 - 1;
+    const ndcY = -(py / alto) * 2 + 1;
+    const p0 = this.oclusionP0.set(ndcX, ndcY, -1).unproject(this.camera);
+    const p1 = this.oclusionP1.set(ndcX, ndcY, 1).unproject(this.camera);
+    this.oclusionDir.copy(p1).sub(p0).normalize();
+    this.mesh.updateMatrixWorld(true);
+    this.oclusionInversa.copy(this.mesh.matrixWorld).invert();
+    const origen = this.oclusionOrigen.copy(p0).applyMatrix4(this.oclusionInversa);
+    this.oclusionDir.transformDirection(this.oclusionInversa);
+    return {
+      origen: [origen.x, origen.y, origen.z],
+      direccion: [this.oclusionDir.x, this.oclusionDir.y, this.oclusionDir.z],
+    };
   }
 
   estaOcluidaEtiqueta(
@@ -443,44 +474,64 @@ export class CapaManzanas3D implements CustomLayerInterface {
     py: number,
     ancho: number,
     alto: number,
+    anchoEtiqueta = 0,
+    altoEtiqueta = 0,
+    rotacion = 0,
   ): boolean {
     if (!this.map || !this.mesh || ancho <= 0 || alto <= 0) return false;
     if (this.map.getPitch() <= 1) return false;
     const tieneEdificios = !!this.indiceEdificios;
-    const tieneTerreno = this.terrenoVisible && !!this.elevacionTerreno;
+    const tieneTerreno =
+      this.terrenoVisible &&
+      !!this.elevacionTerreno &&
+      !!this.terrenoLimites;
     if (!tieneEdificios && !tieneTerreno) return false;
-    const ndcX = (px / ancho) * 2 - 1;
-    const ndcY = -(py / alto) * 2 + 1;
-    const p0 = this.oclusionP0.set(ndcX, ndcY, -1).unproject(this.camera);
-    const p1 = this.oclusionP1.set(ndcX, ndcY, 1).unproject(this.camera);
-    this.oclusionDir.copy(p1).sub(p0).normalize();
-    this.mesh.updateMatrixWorld(true);
-    this.oclusionInversa.copy(this.mesh.matrixWorld).invert();
-    const origen = this.oclusionOrigen.copy(p0).applyMatrix4(this.oclusionInversa);
-    this.oclusionDir.transformDirection(this.oclusionInversa);
-    const tEtiqueta =
-      (localX - origen.x) * this.oclusionDir.x +
-      (localY - origen.y) * this.oclusionDir.y +
-      (localZ - origen.z) * this.oclusionDir.z;
-    if (!(tEtiqueta > 0.5)) return false;
-    const origenArr: [number, number, number] = [origen.x, origen.y, origen.z];
-    const dirArr: [number, number, number] = [
-      this.oclusionDir.x,
-      this.oclusionDir.y,
-      this.oclusionDir.z,
-    ];
-    if (
-      this.indiceEdificios &&
-      edificioDelante(this.indiceEdificios, origenArr, dirArr, tEtiqueta)
-    ) {
-      return true;
+
+    if (tieneTerreno) {
+      const rayoAncla = this.rayoLocalEnPixel(px, py, ancho, alto);
+      if (rayoAncla) {
+        const tEtiqueta =
+          (localX - rayoAncla.origen[0]) * rayoAncla.direccion[0] +
+          (localY - rayoAncla.origen[1]) * rayoAncla.direccion[1] +
+          (localZ - rayoAncla.origen[2]) * rayoAncla.direccion[2];
+        if (
+          tEtiqueta > 0.5 &&
+          terrenoOcluye(
+            rayoAncla.origen,
+            rayoAncla.direccion,
+            tEtiqueta,
+            this.elevacionTerreno!,
+          )
+        ) {
+          return true;
+        }
+      }
     }
-    if (
-      tieneTerreno &&
-      this.elevacionTerreno &&
-      terrenoOcluye(origenArr, dirArr, tEtiqueta, this.elevacionTerreno)
-    ) {
-      return true;
+
+    const muestras =
+      anchoEtiqueta > 0 && altoEtiqueta > 0
+        ? muestrearCajaEtiqueta(px, py, anchoEtiqueta, altoEtiqueta, rotacion)
+        : ([[px, py]] as [number, number][]);
+    for (const [sx, sy] of muestras) {
+      const rayo = this.rayoLocalEnPixel(sx, sy, ancho, alto);
+      if (!rayo) continue;
+      if (
+        tieneEdificios &&
+        edificioEnRayo(this.indiceEdificios!, rayo.origen, rayo.direccion)
+      ) {
+        return true;
+      }
+      if (
+        tieneTerreno &&
+        !rayoAlcanzaTerreno(
+          rayo.origen,
+          rayo.direccion,
+          this.elevacionTerreno!,
+          this.terrenoLimites!,
+        )
+      ) {
+        return true;
+      }
     }
     return false;
   }
