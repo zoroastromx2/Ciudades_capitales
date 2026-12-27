@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import FichaEdificio from "@/components/FichaEdificio";
 import Mapa3D, { type EnfoqueMapa } from "@/components/Mapa3D";
 import PanelCapas from "@/components/PanelCapas";
@@ -16,6 +16,13 @@ import {
 } from "@/lib/datos";
 import type { InfoEdificio } from "@/lib/edificios";
 import { EXAGERACION_DEFECTO, limitarExageracion } from "@/lib/mercator";
+import {
+  aplicarTemaDocumento,
+  cambiarTema,
+  leerTemaDocumento,
+  suscribirTema,
+  type Tema,
+} from "@/lib/tema";
 import { FACTOR_RELIEVE_DEFECTO, limitarFactorRelieve } from "@/lib/terreno";
 import { ciudadDesdeUrl, urlConCiudad } from "@/lib/urlCiudad";
 import type {
@@ -56,6 +63,19 @@ export default function Home() {
   const [enfoque, setEnfoque] = useState<EnfoqueMapa | null>(null);
   const [edificioSeleccionado, setEdificioSeleccionado] = useState<InfoEdificio | null>(null);
   const [intentoInicio, setIntentoInicio] = useState(0);
+  const tema = useSyncExternalStore<Tema>(
+    suscribirTema,
+    leerTemaDocumento,
+    () => "claro",
+  );
+
+  useEffect(() => {
+    aplicarTemaDocumento(tema);
+  }, [tema]);
+
+  const alternarTema = useCallback(() => {
+    cambiarTema(tema === "oscuro" ? "claro" : "oscuro");
+  }, [tema]);
 
   const cacheRef = useRef(new Map<string, FeatureCollection>());
   const enfoqueSeqRef = useRef(0);
@@ -365,6 +385,8 @@ export default function Home() {
         factorRelieve={factorRelieve}
         hayRelieve={!!relieve && !!terreno}
         mostrarMapaBase={mostrarMapaBase}
+        tema={tema}
+        onAlternarTema={alternarTema}
         busqueda={busqueda}
         onSeleccionarBusqueda={seleccionarBusqueda}
         onCambiarCorte={(nuevo) => {
@@ -409,6 +431,7 @@ export default function Home() {
           capasVisibles={capasVisibles}
           anio={corteMeta.anio}
           mostrarMapaBase={mostrarMapaBase}
+          tema={tema}
           vista3D={vista3D}
           exageracion={exageracion}
           factorRelieve={factorRelieve}

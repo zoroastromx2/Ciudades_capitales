@@ -21,6 +21,7 @@ import {
   type LimitesTerreno,
 } from "./oclusion";
 import { ControlSombra, cuantizarCentroLuz } from "./sombra";
+import type { Tema } from "./tema";
 import type { DatosTerreno } from "./terreno";
 
 export interface InfoCuadroEtiquetas {
@@ -117,7 +118,10 @@ export class CapaManzanas3D implements CustomLayerInterface {
   };
   private resaltadoMesh?: THREE.LineSegments;
   private materialResaltado?: THREE.LineBasicMaterial;
+  private ambiente?: THREE.AmbientLight;
   private sol?: THREE.DirectionalLight;
+  private relleno?: THREE.DirectionalLight;
+  private tema: Tema = "claro";
   private terrenoMesh?: THREE.Mesh;
   private materialTerreno?: THREE.MeshBasicMaterial;
   private sombraTerrenoMesh?: THREE.Mesh;
@@ -163,6 +167,7 @@ export class CapaManzanas3D implements CustomLayerInterface {
     map.on("moveend", this.alTerminarMovimiento);
 
     const ambiente = new THREE.AmbientLight(0xfff8ec, 1.15);
+    this.ambiente = ambiente;
     const sol = new THREE.DirectionalLight(0xfff2db, 2.4);
     sol.castShadow = true;
     sol.shadow.mapSize.set(1024, 1024);
@@ -173,6 +178,7 @@ export class CapaManzanas3D implements CustomLayerInterface {
     this.sol = sol;
     const relleno = new THREE.DirectionalLight(0xffead2, 0.55);
     relleno.position.set(0.8, 0.8, 0.4);
+    this.relleno = relleno;
     this.scene.add(ambiente, sol, sol.target, relleno);
 
     this.renderer = new THREE.WebGLRenderer({
@@ -238,6 +244,7 @@ export class CapaManzanas3D implements CustomLayerInterface {
     this.resaltadoMesh.visible = false;
     this.resaltadoMesh.frustumCulled = false;
     this.resaltadoMesh.renderOrder = 3;
+    this.aplicarTema();
     this.mesh.add(this.resaltadoMesh);
 
     this.materialRellenos = new THREE.MeshBasicMaterial({
@@ -355,7 +362,9 @@ export class CapaManzanas3D implements CustomLayerInterface {
     this.rellenosMesh = undefined;
     this.lineasMesh = undefined;
     this.renderer = undefined;
+    this.ambiente = undefined;
     this.sol = undefined;
+    this.relleno = undefined;
     this.material = undefined;
     this.materialTerreno = undefined;
     this.materialSombraTerreno = undefined;
@@ -370,6 +379,38 @@ export class CapaManzanas3D implements CustomLayerInterface {
     this.terrenoLimites = undefined;
     this.terrenoVisible = false;
     this.map = undefined;
+  }
+
+  setTema(tema: Tema): void {
+    this.tema = tema;
+    this.aplicarTema();
+    this.map?.triggerRepaint();
+  }
+
+  private aplicarTema(): void {
+    const oscuro = this.tema === "oscuro";
+    if (this.ambiente) {
+      this.ambiente.color.setHex(oscuro ? 0xd2c8b8 : 0xfff8ec);
+      this.ambiente.intensity = oscuro ? 0.78 : 1.15;
+    }
+    if (this.sol) {
+      this.sol.color.setHex(oscuro ? 0xf2cda0 : 0xfff2db);
+      this.sol.intensity = oscuro ? 1.55 : 2.4;
+    }
+    if (this.relleno) {
+      this.relleno.color.setHex(oscuro ? 0x8ea0b2 : 0xffead2);
+      this.relleno.intensity = oscuro ? 0.48 : 0.55;
+    }
+    if (this.materialTerreno) {
+      this.materialTerreno.color.setHex(oscuro ? 0x5c5349 : 0xffffff);
+    }
+    if (this.materialSombraTerreno) {
+      this.materialSombraTerreno.color.setHex(oscuro ? 0x0a0806 : 0x22303a);
+      this.materialSombraTerreno.opacity = oscuro ? 0.42 : 0.24;
+    }
+    if (this.materialResaltado) {
+      this.materialResaltado.color.setHex(oscuro ? 0xe88a62 : 0xd8653a);
+    }
   }
 
   setDatos(datos: DatosEdificios | null): void {
