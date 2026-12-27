@@ -126,19 +126,6 @@ def detectar_crs(con: duckdb.DuckDBPyConnection, parquet_path: Path) -> str:
     return f"EPSG:{code}"
 
 
-def etiqueta_bloque(fila: dict) -> tuple[str, int, float] | None:
-    partes, alturas, angulo = [], [], 0
-    for i in range(1, 6):
-        if fila[f"act_tex{i}"] and (fila[f"cadena{i}"] or "").strip():
-            partes.append(fila[f"cadena{i}"].strip())
-            alturas.append(fila[f"altura{i}"] or 7)
-            if not angulo:
-                angulo = fila[f"angulo{i}"] or 0
-    if not partes:
-        return None
-    return " ".join(partes), max(alturas), round(float(angulo) / 10.0, 1)
-
-
 def grados(angulo) -> float:
     # Verificado en AGUASCA: rango 0..3600 con maximo exacto 3600 => decimas de grado, no radianes.
     return round(float(angulo or 0) / 10.0, 1)
@@ -279,32 +266,6 @@ def consultar_corte(con: duckdb.DuckDBPyConnection, carpeta: Path, crs: str, cfg
                 "Point",
             )
 
-    # Puntos: bloques de texto (solo los que tienen texto activo)
-    if (carpeta / "bloques_texto.parquet").exists():
-        cols = [
-            "layer",
-            "act_tex1", "act_tex2", "act_tex3", "act_tex4", "act_tex5",
-            "cadena1", "cadena2", "cadena3", "cadena4", "cadena5",
-            "altura1", "altura2", "altura3", "altura4", "altura5",
-            "angulo1", "angulo2", "angulo3", "angulo4", "angulo5",
-        ]
-        filas = con.execute(
-            f"SELECT {', '.join(cols)}, {geom_expr} FROM read_parquet(?)",
-            [parquet("bloques_texto")],
-        ).fetchall()
-        for fila in filas:
-            datos = dict(zip(cols, fila[:-1]))
-            bloque = etiqueta_bloque(datos)
-            if bloque is None:
-                continue
-            etiqueta, altura, angulo = bloque
-            agregar(
-                datos["layer"],
-                {"tabla": "B", "etiqueta": etiqueta, "angulo": angulo, "altura": altura},
-                fila[-1],
-                "Point",
-            )
-
     for st in stats.values():
         st["area_ha"] = round(st["area_ha"], 1)
     return features, stats, bounds, construir_titulo(titulo_lineas)
@@ -340,7 +301,7 @@ def main() -> None:
     if not re.fullmatch(r"EPSG:\d+", crs):
         raise SystemExit(f"CRS inesperado: {crs}")
     for carpeta in cortes_dirs:
-        for tabla in ("poligonos", "polilineas", "lineas", "arcos", "rasgos", "textos", "bloques_texto"):
+        for tabla in ("poligonos", "polilineas", "lineas", "arcos", "rasgos", "textos"):
             ruta = carpeta / "parquet" / f"{tabla}.parquet"
             if ruta.exists():
                 crs_tabla = detectar_crs(con, ruta)

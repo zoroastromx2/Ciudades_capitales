@@ -46,31 +46,13 @@ class TestGeneradores(unittest.TestCase):
         )
         self.assertEqual(self.bd.construir_titulo([]), "")
 
-    def test_etiqueta_bloque_y_grados(self):
-        fila = {}
-        for i in range(1, 6):
-            fila[f"act_tex{i}"] = False
-            fila[f"cadena{i}"] = None
-            fila[f"altura{i}"] = None
-            fila[f"angulo{i}"] = None
-        fila.update(
-            act_tex1=True,
-            cadena1="BARRIO",
-            altura1=9,
-            angulo1=123,
-            act_tex2=True,
-            cadena2=" DEL ENCINO ",
-            altura2=12,
-            angulo2=450,
-            act_tex3=False,
-            cadena3="IGNORADO",
-        )
-        self.assertEqual(self.bd.etiqueta_bloque(fila), ("BARRIO DEL ENCINO", 12, 12.3))
-        vacia = {k: (False if k.startswith("act_tex") else None) for k in fila}
-        self.assertIsNone(self.bd.etiqueta_bloque(vacia))
+    def test_grados(self):
         self.assertEqual(self.bd.grados(1234), 123.4)
         self.assertEqual(self.bd.grados(3600), 360.0)
         self.assertEqual(self.bd.grados(None), 0.0)
+        self.assertFalse(hasattr(self.bd, "etiqueta_bloque"))
+        fuente = (ROOT / "scripts" / "build_data.py").read_text(encoding="utf-8")
+        self.assertNotIn("bloques_texto", fuente)
 
     def test_simbolos_config_por_ciudad(self):
         cfg = self.bd.CIUDADES["MEXICALI"]

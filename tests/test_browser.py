@@ -358,7 +358,7 @@ class TestNavegador(unittest.TestCase):
             "&& document.getElementById('mapa').dataset.rellenos === '0'"
         )
         s.eval("document.getElementById('capa-503').click()")
-        s.esperar("document.querySelectorAll('#etiquetas-mapa .etiqueta-mapa').length === 2")
+        s.esperar("document.querySelectorAll('#etiquetas-mapa .etiqueta-mapa').length === 1")
         s.esperar(
             "[...document.querySelectorAll('#etiquetas-mapa .etiqueta-mapa')]"
             ".some(e => e.style.display !== 'none' && e.style.visibility !== 'hidden' "

@@ -304,6 +304,42 @@ class TestDatosGenerados(unittest.TestCase):
                     )
                 )
 
+    def test_sin_bloques_texto(self):
+        totales_esperados = {
+            "AGUASCA": (16222, 3243),
+            "MEXICALI": (22756, 3959),
+            "LAPAZ": (18733, 1726),
+            "CAMPECHE": (8457, 1586),
+            "SALTILLO": (32456, 3669),
+        }
+        for localidad, cortes in CORTES_ESPERADOS.items():
+            meta = cargar_meta(localidad)
+            total = 0
+            for corte in cortes:
+                fc = cargar_corte(corte, localidad)
+                total += len(fc["features"])
+                for f in fc["features"]:
+                    self.assertNotEqual(
+                        f["properties"].get("tabla"),
+                        "B",
+                        f"quedó un rasgo bloques_texto en {localidad}/{corte}",
+                    )
+                por_layer = {}
+                for f in fc["features"]:
+                    layer = f["properties"]["layer"]
+                    tipo = f["geometry"]["type"]
+                    fam = "Polygon" if tipo.startswith("Polygon") else ("Line" if "Line" in tipo else "Point")
+                    st = por_layer.setdefault(layer, {"n": 0, "n_pol": 0, "n_line": 0, "n_point": 0})
+                    st["n"] += 1
+                    st[{"Polygon": "n_pol", "Line": "n_line", "Point": "n_point"}[fam]] += 1
+                for layer, st in por_layer.items():
+                    stats = meta["cortes"][cortes.index(corte)]["stats"].get(layer)
+                    self.assertIsNotNone(stats, f"falta stat {localidad}/{corte}/{layer}")
+                    for campo in ("n", "n_pol", "n_line", "n_point"):
+                        self.assertEqual(st[campo], stats[campo], f"{campo} {localidad}/{corte}/{layer}")
+            entradas = json.loads((DATA / localidad / "buscar.json").read_text(encoding="utf-8"))
+            self.assertEqual((total, len(entradas)), totales_esperados[localidad], localidad)
+
     def test_peso_sitio(self):
         for localidad in CORTES_ESPERADOS:
             peso = sum(p.stat().st_size for p in (DATA / localidad).rglob("*") if p.is_file())
@@ -317,8 +353,8 @@ class TestDatosGenerados(unittest.TestCase):
                      for f in fc01["features"] if "etiqueta" in f["properties"]}
         self.assertIn(("T", "A ZACATECAS"), etiquetas)
         self.assertEqual(etiquetas[("T", "A ZACATECAS")]["angulo"], 62.2)
-        self.assertIn(("B", "BARRIO TRIANA"), etiquetas)
-        self.assertEqual(etiquetas[("B", "BARRIO TRIANA")]["angulo"], 0.0)
+        self.assertIn(("R", "TRIANA"), etiquetas)
+        self.assertFalse(any(tabla == "B" for tabla, _ in etiquetas))
         for fc in self.cortes.values():
             for f in fc["features"]:
                 if "angulo" in f["properties"]:
@@ -591,19 +627,6 @@ class TestDatosGenerados(unittest.TestCase):
                     excluidos_titulo, titulo_esperado,
                     f"textos de título en {localidad}/{corte}",
                 )
-
-                ruta_b = FUENTE_RAIZ / localidad / corte / "parquet" / "bloques_texto.parquet"
-                if ruta_b.is_file():
-                    filas = con.execute(
-                        f"""SELECT layer, count(*) FROM read_parquet('{ruta_b.as_posix()}') WHERE
-                            (act_tex1 AND coalesce(cadena1, '') <> '') OR
-                            (act_tex2 AND coalesce(cadena2, '') <> '') OR
-                            (act_tex3 AND coalesce(cadena3, '') <> '') OR
-                            (act_tex4 AND coalesce(cadena4, '') <> '') OR
-                            (act_tex5 AND coalesce(cadena5, '') <> '') GROUP BY 1"""
-                    ).fetchall()
-                    for layer, n in filas:
-                        sumar(layer, "Point", n)
 
                 generado = {}
                 for f in fc["features"]:

@@ -1,6 +1,6 @@
 # Spec: SIHCA — Crecimiento urbano de Aguascalientes (sitio estático) — V1
 
-> Nota: la V2 (`SPEC-manzanas-3d.md`) reemplazó el frontend Leaflet `site/` por una app Next.js + React + TypeScript + MapLibre + Three.js en `web/` con manzanas 3D y datos JSON en `web/public/data/`. Este documento queda como referencia histórica de la V1; los comandos y rutas de `site/` ya no existen.
+> Nota: la V2 (`SPEC-manzanas-3d.md`) reemplazó el frontend Leaflet `site/` por una app Next.js + React + TypeScript + MapLibre + Three.js en `web/` con manzanas 3D y datos JSON en `web/public/data/`. Este documento queda como referencia histórica de la V1; los comandos y rutas de `site/` ya no existen. La V8 (`SPEC-eliminar-bloques-texto.md`) retiró `bloques_texto` del generador y de los datos; cualquier mención a esa tabla aquí es solo histórica.
 
 ## Objetivo
 
