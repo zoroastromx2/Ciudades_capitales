@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import FichaEdificio from "@/components/FichaEdificio";
 import Mapa3D, { type EnfoqueMapa } from "@/components/Mapa3D";
+import PanelCapas from "@/components/PanelCapas";
 import PanelCortes from "@/components/PanelCortes";
 import type { EntradaBusqueda } from "@/lib/busqueda";
 import {
@@ -288,6 +289,15 @@ export default function Home() {
 
   const cerrarFicha = useCallback(() => setEdificioSeleccionado(null), []);
 
+  const alternarCapa = useCallback((layer: string) => {
+    setCapasVisibles((prev) => {
+      const siguiente = new Set(prev);
+      if (siguiente.has(layer)) siguiente.delete(layer);
+      else siguiente.add(layer);
+      return siguiente;
+    });
+  }, []);
+
   if (!meta) {
     return (
       <main className="pantalla-carga">
@@ -320,17 +330,8 @@ export default function Home() {
         factorRelieve={factorRelieve}
         hayRelieve={!!relieve && !!terreno}
         mostrarMapaBase={mostrarMapaBase}
-        capasVisibles={capasVisibles}
         busqueda={busqueda}
         onSeleccionarBusqueda={seleccionarBusqueda}
-        onAlternarCapa={(layer) => {
-          setCapasVisibles((prev) => {
-            const siguiente = new Set(prev);
-            if (siguiente.has(layer)) siguiente.delete(layer);
-            else siguiente.add(layer);
-            return siguiente;
-          });
-        }}
         onCambiarCorte={(nuevo) => {
           if (!meta) return;
           void irACorte(nuevo, meta);
@@ -388,6 +389,13 @@ export default function Home() {
           onCargarRelieve={() => setErrorRelieve(null)}
           onSeleccion={setSeleccion}
           onSeleccionarEdificio={setEdificioSeleccionado}
+        />
+        <PanelCapas
+          capas={corteMeta.capas}
+          stats={corteMeta.stats}
+          capasVisibles={capasVisibles}
+          onAlternarCapa={alternarCapa}
+          onAbrir={cerrarFicha}
         />
         {edificioSeleccionado ? (
           <FichaEdificio

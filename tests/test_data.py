@@ -115,7 +115,7 @@ class TestDatosGenerados(unittest.TestCase):
         for rel in [
             "package.json", "package-lock.json", "next.config.ts", "tsconfig.json",
             "app/page.tsx", "app/layout.tsx", "app/globals.css", "app/manifest.ts",
-            "components/Mapa3D.tsx", "components/PanelCortes.tsx",
+            "components/Mapa3D.tsx", "components/PanelCortes.tsx", "components/PanelCapas.tsx",
             "components/BuscadorHistorico.tsx", "components/FichaEdificio.tsx",
             "components/DialogoFuentes.tsx",
             "lib/capa3d.ts", "lib/capas.ts", "lib/capasVectoriales.ts", "lib/datos.ts",
@@ -251,10 +251,17 @@ class TestDatosGenerados(unittest.TestCase):
         for ident in (
             'id="selector-ciudad"', 'id="chk-relieve"', 'id="chk-mapa-base"', 'id="btn-3d"',
             'id="slider-exageracion"', 'id="slider-relieve"', 'id="btn-play"',
-            'id="capas"', "data-layer={capa.layer}",
             "BuscadorHistorico", "DialogoFuentes",
         ):
             self.assertIn(ident, panel)
+        self.assertNotIn('id="capas"', panel)
+        self.assertNotIn("capas-seccion", panel)
+        panel_capas = (WEB / "components" / "PanelCapas.tsx").read_text(encoding="utf-8")
+        for ident in (
+            'id="btn-capas"', 'id="panel-capas"', 'id="capas"', 'id="capas-total"',
+            "data-layer={capa.layer}", "capa-${capa.layer}",
+        ):
+            self.assertIn(ident, panel_capas)
         self.assertTrue((WEB / "app" / "manifest.ts").is_file())
         self.assertTrue((WEB / "components" / "FichaEdificio.tsx").is_file())
         self.assertIn("cargarBusqueda", (WEB / "app" / "page.tsx").read_text(encoding="utf-8"))

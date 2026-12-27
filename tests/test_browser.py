@@ -338,7 +338,18 @@ class TestNavegador(unittest.TestCase):
         s.click_en(mapaRect[0] + 4, mapaRect[1] + mapaRect[3] * 0.75)
         s.esperar("!document.getElementById('ficha-edificio')")
 
-        # Panel de capas: solo Manzana activa por defecto; activar capas dibuja vectores y etiquetas
+        # Panel de capas: se despliega desde el icono del mapa; solo Manzana activa por defecto
+        self.assertTrue(
+            s.eval(
+                "!!document.getElementById('btn-capas') "
+                "&& document.getElementById('panel-capas').hidden === true "
+                "&& document.getElementById('btn-capas').getAttribute('aria-expanded') === 'false'"
+            )
+        )
+        s.eval("document.getElementById('btn-capas').click()")
+        s.esperar("document.getElementById('panel-capas').hidden === false")
+        self.assertEqual(s.eval("document.getElementById('btn-capas').getAttribute('aria-expanded')"), "true")
+        self.assertEqual(s.eval("document.getElementById('capas-total').textContent"), "55 capas")
         self.assertEqual(s.eval("document.querySelectorAll('#capas input[type=checkbox]').length"), 55)
         self.assertTrue(s.eval("document.getElementById('capa-012').checked"))
         self.assertFalse(s.eval("document.getElementById('capa-100').checked"))
@@ -366,6 +377,9 @@ class TestNavegador(unittest.TestCase):
         )
         s.eval("document.getElementById('capa-503').click()")
         s.esperar("document.querySelectorAll('#etiquetas-mapa .etiqueta-mapa').length === 0")
+        s.pulsar_tecla("Escape")
+        s.esperar("document.getElementById('panel-capas').hidden === true")
+        self.assertEqual(s.eval("document.activeElement.id"), "btn-capas")
 
         # Botón 3D inclina y regresa a cenital
         s.eval("document.getElementById('btn-3d').click()")
@@ -454,6 +468,142 @@ class TestNavegador(unittest.TestCase):
         )
         s.send("Emulation.clearDeviceMetricsOverride")
 
+        self.assertEqual(s.errores_js(), [])
+
+    def test_capas_icono_en_mapa(self):
+        s = self.sesion
+        s.esperar("document.getElementById('anio')?.textContent === '1575'", timeout=12)
+        s.esperar("Number(document.getElementById('mapa').dataset.edificios) > 0")
+        self.assertTrue(
+            s.eval(
+                "!!document.getElementById('btn-capas') "
+                "&& document.getElementById('panel-capas').hidden === true"
+            )
+        )
+        geometria = s.eval(
+            """(() => {
+              const b = document.getElementById('btn-capas').getBoundingClientRect();
+              const n = document.querySelector('.maplibregl-ctrl-top-right .maplibregl-ctrl')?.getBoundingClientRect();
+              return {boton: [b.left, b.top, b.right, b.bottom], nav: n ? [n.left, n.top, n.right, n.bottom] : null};
+            })()"""
+        )
+        boton, nav = geometria["boton"], geometria["nav"]
+        self.assertGreaterEqual(boton[2] - boton[0], 44)
+        self.assertGreaterEqual(boton[3] - boton[1], 44)
+        if nav:
+            self.assertTrue(
+                boton[2] <= nav[0] or boton[0] >= nav[2] or boton[3] <= nav[1] or boton[1] >= nav[3],
+                f"el icono de capas {boton} se solapa con la navegación {nav}",
+            )
+
+        s.eval("document.getElementById('btn-capas').click()")
+        s.esperar("document.getElementById('panel-capas').hidden === false")
+        s.eval("document.getElementById('capa-100').click()")
+        s.esperar(
+            "document.getElementById('capa-100').checked "
+            "&& document.getElementById('mapa').dataset.rellenos === '1'"
+        )
+        s.eval("document.getElementById('btn-cerrar-capas').click()")
+        s.esperar("document.getElementById('panel-capas').hidden === true")
+        self.assertEqual(s.eval("document.activeElement.id"), "btn-capas")
+
+        # El estado de capas persiste al reabrir
+        s.eval("document.getElementById('btn-capas').click()")
+        s.esperar("document.getElementById('panel-capas').hidden === false")
+        self.assertTrue(s.eval("document.getElementById('capa-100').checked"))
+
+        # Clic fuera cierra el panel
+        punto = s.eval(
+            "(() => { const r = document.getElementById('titulo-corte').getBoundingClientRect(); "
+            "return [r.left + r.width / 2, r.top + r.height / 2]; })()"
+        )
+        s.click_en(*punto)
+        s.esperar("document.getElementById('panel-capas').hidden === true")
+
+        # Escape cierra y devuelve foco al icono
+        s.eval("document.getElementById('btn-capas').click()")
+        s.esperar("document.getElementById('panel-capas').hidden === false")
+        s.pulsar_tecla("Escape")
+        s.esperar("document.getElementById('panel-capas').hidden === true")
+        self.assertEqual(s.eval("document.activeElement.id"), "btn-capas")
+
+        s.eval("document.getElementById('btn-capas').click()")
+        s.eval("document.getElementById('capa-100').click()")
+        s.esperar(
+            "!document.getElementById('capa-100').checked "
+            "&& document.getElementById('mapa').dataset.rellenos === '0'"
+        )
+
+        # En 1993 el panel tiene scroll y en móvil no tapa navegación ni sale del mapa
+        s.cambiar_valor("#slider", 8)
+        s.esperar("document.getElementById('anio').textContent === '1993'", timeout=12)
+        s.esperar("Number(document.getElementById('mapa').dataset.edificios) > 0", timeout=12)
+        s.esperar("document.querySelectorAll('#capas input[type=checkbox]').length === 55")
+        s.send(
+            "Emulation.setDeviceMetricsOverride",
+            {"width": 390, "height": 844, "deviceScaleFactor": 1, "mobile": True},
+        )
+        s.pump(0.4)
+        geometria = s.eval(
+            """(() => {
+              const b = document.getElementById('btn-capas').getBoundingClientRect();
+              const p = document.getElementById('panel-capas').getBoundingClientRect();
+              const m = document.getElementById('mapa').getBoundingClientRect();
+              const n = document.querySelector('.maplibregl-ctrl-top-right .maplibregl-ctrl')?.getBoundingClientRect();
+              const panel = document.getElementById('panel-capas');
+              return {
+                boton: [b.left, b.top, b.right, b.bottom],
+                panel: [p.left, p.top, p.right, p.bottom],
+                mapa: [m.left, m.top, m.right, m.bottom],
+                nav: n ? [n.left, n.top, n.right, n.bottom] : null,
+                vw: innerWidth,
+                vh: innerHeight,
+                scroll: panel.scrollHeight > panel.clientHeight,
+              };
+            })()"""
+        )
+        boton, panel, mapa, nav = (
+            geometria["boton"],
+            geometria["panel"],
+            geometria["mapa"],
+            geometria["nav"],
+        )
+        vw, vh = geometria["vw"], geometria["vh"]
+        self.assertTrue(geometria["scroll"], "el panel de 55 capas debe tener scroll en móvil")
+        for rect in (boton, panel):
+            self.assertGreaterEqual(rect[0], -0.5)
+            self.assertGreaterEqual(rect[1], -0.5)
+            self.assertLessEqual(rect[2], vw + 0.5)
+            self.assertLessEqual(rect[3], vh + 0.5)
+        self.assertGreaterEqual(panel[0], mapa[0] - 0.5)
+        self.assertLessEqual(panel[2], mapa[2] + 0.5)
+        self.assertLessEqual(panel[3], mapa[3] + 0.5)
+        if nav:
+            self.assertTrue(
+                panel[2] <= nav[0] or panel[0] >= nav[2] or panel[3] <= nav[1] or panel[1] >= nav[3],
+                f"el panel de capas {panel} tapa la navegación {nav}",
+            )
+        s.send("Emulation.clearDeviceMetricsOverride")
+        s.pump(0.3)
+
+        # Abrir capas con ficha visible cierra la ficha para no solaparse
+        s.eval("document.getElementById('btn-capas').click()")
+        s.esperar("document.getElementById('panel-capas').hidden === true")
+        mapaRect = s.eval(
+            "(() => { const r = document.getElementById('mapa').getBoundingClientRect(); "
+            "return [r.left, r.top, r.width, r.height]; })()"
+        )
+        abierta = False
+        for fx, fy in ((0.5, 0.5), (0.45, 0.45), (0.55, 0.55), (0.4, 0.55), (0.6, 0.45)):
+            s.click_en(mapaRect[0] + mapaRect[2] * fx, mapaRect[1] + mapaRect[3] * fy)
+            s.pump(0.15)
+            if s.eval("!!document.getElementById('ficha-edificio')"):
+                abierta = True
+                break
+        self.assertTrue(abierta, "debe abrirse la ficha de edificio")
+        s.eval("document.getElementById('btn-capas').click()")
+        s.esperar("document.getElementById('panel-capas').hidden === false")
+        self.assertFalse(s.eval("!!document.getElementById('ficha-edificio')"))
         self.assertEqual(s.errores_js(), [])
 
     def test_busqueda_historica_ficha_movil_y_fuentes(self):

@@ -5,7 +5,6 @@ import BuscadorHistorico from "@/components/BuscadorHistorico";
 import DialogoFuentes from "@/components/DialogoFuentes";
 import type { EntradaBusqueda } from "@/lib/busqueda";
 import type { CiudadResumen, CorteMeta, Meta } from "@/lib/tipos";
-import { colorMuestraCapa } from "@/lib/capas";
 import { EXAGERACION_MAX, EXAGERACION_MIN } from "@/lib/mercator";
 import { FACTOR_RELIEVE_MAX, FACTOR_RELIEVE_MIN } from "@/lib/terreno";
 
@@ -24,10 +23,8 @@ interface Props {
   factorRelieve: number;
   hayRelieve: boolean;
   mostrarMapaBase: boolean;
-  capasVisibles: ReadonlySet<string>;
   busqueda: readonly EntradaBusqueda[];
   onSeleccionarBusqueda: (entrada: EntradaBusqueda) => void;
-  onAlternarCapa: (layer: string) => void;
   onCambiarCorte: (idx: number) => void;
   onPlay: () => void;
   onCambiarVista3D: () => void;
@@ -57,10 +54,8 @@ export default function PanelCortes({
   factorRelieve,
   hayRelieve,
   mostrarMapaBase,
-  capasVisibles,
   busqueda,
   onSeleccionarBusqueda,
-  onAlternarCapa,
   onCambiarCorte,
   onPlay,
   onCambiarVista3D,
@@ -174,41 +169,6 @@ export default function PanelCortes({
           <strong id="resumen-manzanas">{st ? formato.format(st.n_pol) : "—"}</strong>{" "}
           <span id="resumen-ha">{st ? `· ${formato1.format(st.area_ha)} ha` : ""}</span>
         </p>
-      </section>
-
-      <section className="capas-seccion" aria-label="Capas del corte">
-        <div className="capas-cabecera">
-          <h2>Capas</h2>
-          <span id="capas-total" className="capas-total">
-            {corteMeta.capas.length} capas
-          </span>
-        </div>
-        <div id="capas" className="capas-lista">
-          {corteMeta.capas.map((capa) => {
-            const n = corteMeta.stats[capa.layer]?.n ?? 0;
-            return (
-              <label
-                key={capa.layer}
-                className="capa"
-                title={`layer ${capa.layer} · ${formato.format(n)} rasgos`}
-              >
-                <input
-                  id={`capa-${capa.layer}`}
-                  data-layer={capa.layer}
-                  type="checkbox"
-                  checked={capasVisibles.has(capa.layer)}
-                  onChange={() => onAlternarCapa(capa.layer)}
-                />
-                <span
-                  className="muestra"
-                  style={{ background: colorMuestraCapa(capa.layer, capa.color) }}
-                />
-                <span className="capa-nombre">{capa.nombre}</span>
-                <span className="capa-n">{formato.format(n)}</span>
-              </label>
-            );
-          })}
-        </div>
       </section>
 
       <section className="vista" aria-label="Controles de vista 3D">
