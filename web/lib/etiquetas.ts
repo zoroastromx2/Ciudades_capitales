@@ -212,7 +212,10 @@ export function seTraslapan(a: CajaEtiqueta, b: CajaEtiqueta, margen: number): b
   return true;
 }
 
-export function colocarEtiquetas(candidatas: CandidataEtiqueta[]): boolean[] {
+export function colocarEtiquetas(
+  candidatas: CandidataEtiqueta[],
+  descartar?: (indice: number) => boolean,
+): boolean[] {
   const visibles = candidatas.map(() => false);
   const orden = candidatas
     .map((c, indice) => ({ c, indice }))
@@ -248,6 +251,7 @@ export function colocarEtiquetas(candidatas: CandidataEtiqueta[]): boolean[] {
       }
     }
     if (choque) continue;
+    if (descartar?.(indice)) continue;
     visibles[indice] = true;
     const n = puestas.length;
     puestas.push(caja);

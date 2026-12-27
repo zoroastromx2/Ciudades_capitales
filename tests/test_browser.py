@@ -20,6 +20,8 @@ except ImportError:
 ROOT = Path(__file__).resolve().parents[1]
 WEB = ROOT / "web"
 SITE = WEB / "out"
+PREFIJO_BASE = os.environ.get("NEXT_PUBLIC_BASE_PATH", "").strip("/")
+REQUERIR_NAVEGADOR = os.environ.get("SIHCA_REQUIRE_BROWSER") == "1" or os.environ.get("CI") == "true"
 
 
 def encontrar_chrome():
@@ -40,20 +42,34 @@ CHROME = encontrar_chrome()
 
 
 class ServidorEstatico:
-    def __init__(self, directorio: Path):
+    def __init__(self, directorio: Path, prefijo: str | None = None):
+        base = PREFIJO_BASE if prefijo is None else prefijo.strip("/")
+        prefijo_url = f"/{base}" if base else ""
+
         class Handler(http.server.SimpleHTTPRequestHandler):
             def log_message(self, *_args):
                 pass
 
+            def translate_path(self, path):
+                limpio = path.split("?", 1)[0].split("#", 1)[0]
+                if prefijo_url:
+                    if limpio == prefijo_url:
+                        limpio = prefijo_url + "/"
+                    if not limpio.startswith(prefijo_url + "/"):
+                        return str(Path(directorio) / ".__fuera_de_base__")
+                    limpio = limpio[len(prefijo_url):]
+                return super().translate_path(limpio)
+
         handler = functools.partial(Handler, directory=str(directorio))
         self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
         self.puerto = self.server.server_address[1]
+        self.prefijo = prefijo_url
         self.hilo = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.hilo.start()
 
     @property
     def url(self):
-        return f"http://127.0.0.1:{self.puerto}/"
+        return f"http://127.0.0.1:{self.puerto}{self.prefijo}/"
 
     def cerrar(self):
         self.server.shutdown()
@@ -123,7 +139,7 @@ class SesionNavegador:
             mensaje = "No se pudo iniciar Chrome headless con CDP"
             if detalle:
                 mensaje += f"\n--- stderr de Chrome ---\n{detalle}"
-            if os.environ.get("SIHCA_ALLOW_BROWSER_SKIP") == "1":
+            if os.environ.get("SIHCA_ALLOW_BROWSER_SKIP") == "1" and not REQUERIR_NAVEGADOR:
                 raise unittest.SkipTest(mensaje)
             raise AssertionError(mensaje)
         self.send("Page.enable")
@@ -260,12 +276,24 @@ class SesionNavegador:
             pass
 
 
-@unittest.skipUnless(HAY_WEBSOCKET and CHROME, "requiere Chrome y websocket-client")
+def requiere_navegador(clase):
+    if HAY_WEBSOCKET and CHROME:
+        return clase
+    mensaje = "requiere Chrome y websocket-client"
+    if REQUERIR_NAVEGADOR:
+        raise AssertionError(mensaje)
+    return unittest.skip(mensaje)(clase)
+
+
+@requiere_navegador
 class TestNavegador(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         if not (SITE / "index.html").is_file():
-            raise unittest.SkipTest("falta web/out; ejecuta `npm run build` en web/")
+            mensaje = "falta web/out; ejecuta `npm run build` en web/"
+            if REQUERIR_NAVEGADOR:
+                raise AssertionError(mensaje)
+            raise unittest.SkipTest(mensaje)
 
     def setUp(self):
         self.servidor = ServidorEstatico(SITE)
@@ -657,6 +685,18 @@ class TestNavegador(unittest.TestCase):
             "[...document.querySelectorAll('.buscador-resultado')].map(e => e.textContent)"
         )
         self.assertTrue(any("BARRIO DEL ENCINO" in r and "1993" in r for r in resultados))
+        s.eval("document.getElementById('buscador-historico').focus()")
+        s.pulsar_tecla("Escape")
+        s.esperar("!document.querySelector('.buscador-resultados')")
+        s.pulsar_tecla("ArrowDown")
+        s.esperar("!!document.querySelector('.buscador-resultado.activo')")
+        self.assertTrue(
+            s.eval(
+                "document.querySelector('.buscador-resultado') === "
+                "document.querySelector('.buscador-resultado.activo')"
+            ),
+            "ArrowDown al reabrir debe marcar el primer resultado",
+        )
         s.eval(
             "[...document.querySelectorAll('.buscador-resultado')]"
             ".find(e => e.textContent.includes('1993')).click()"

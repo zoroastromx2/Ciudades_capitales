@@ -239,9 +239,11 @@ export async function cargarHillshade(
       `data/${encodeURIComponent(localidad)}/hillshade.json`,
       signal,
     );
-    return esHillshadeMeta(datos) ? datos : null;
-  } catch {
-    return null;
+    if (!esHillshadeMeta(datos)) throw new Error("hillshade.json inválido");
+    return datos;
+  } catch (err) {
+    if (signal?.aborted) return null;
+    throw err;
   }
 }
 
@@ -254,9 +256,11 @@ export async function cargarTerreno(
       `data/${encodeURIComponent(localidad)}/terreno.json`,
       signal,
     );
-    return esTerrenoDem(datos) ? datos : null;
-  } catch {
-    return null;
+    if (!esTerrenoDem(datos)) throw new Error("terreno.json inválido");
+    return datos;
+  } catch (err) {
+    if (signal?.aborted) return null;
+    throw err;
   }
 }
 

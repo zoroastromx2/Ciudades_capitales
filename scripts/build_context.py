@@ -177,8 +177,9 @@ def _construir_en_directorio(
 
     bounds = [[round(s, 6), round(w, 6)], [round(n, 6), round(e, 6)]]
     lat_mid = (s + n) / 2.0
-    xres = abs(trans.a) * 111320.0 * math.cos(math.radians(lat_mid))
-    yres = abs(trans.e) * 110540.0
+    metros_por_grado = 6378137.0 * math.pi / 180.0
+    xres = abs(trans.a) * metros_por_grado * math.cos(math.radians(lat_mid))
+    yres = abs(trans.e) * metros_por_grado
     drow, dcol = np.gradient(z, yres, xres)
     gx, gy = dcol, -drow
 

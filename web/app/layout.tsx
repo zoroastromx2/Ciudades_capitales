@@ -6,7 +6,7 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "SIHCA · Ciudades históricas en 3D",
   description:
-    "Crecimiento urbano histórico en 3D de Aguascalientes, Baja California, Baja California Sur, Campeche y Coahuila.",
+    "Crecimiento urbano histórico en 3D de Aguascalientes, Baja California, Baja California Sur, Campeche, Coahuila y Sonora.",
   applicationName: "SIHCA 3D",
   appleWebApp: {
     capable: true,

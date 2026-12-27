@@ -63,8 +63,6 @@ describe("construirCapasVectoriales", () => {
       capasPorLayer: capas,
       elevacion: () => 10,
     });
-    expect(datos.cantidadPoligonos).toBe(1);
-    expect(datos.cantidadLineas).toBe(0);
     expect(datos.rellenos).not.toBeNull();
     expect(datos.lineas).not.toBeNull();
     const zRelleno = datos.rellenos!.positions[2];
@@ -89,9 +87,7 @@ describe("construirCapasVectoriales", () => {
       capasPorLayer: capas,
       elevacion: () => 0,
     });
-    expect(datos.cantidadPoligonos).toBe(0);
     expect(datos.rellenos).toBeNull();
-    expect(datos.cantidadLineas).toBe(1);
     expect(datos.lineas).not.toBeNull();
     // Las dos líneas superan 100 m, así que cada una se subdivide en dos.
     expect(datos.lineas!.positions.length).toBe(4 * 2 * 3);
@@ -106,8 +102,8 @@ describe("construirCapasVectoriales", () => {
       capasPorLayer: capas,
       elevacion: (lon) => (lon - origen[0]) * 1000,
     });
-    expect(datos.cantidadPoligonos).toBe(1);
-    expect(datos.cantidadLineas).toBe(0);
+    expect(datos.rellenos).not.toBeNull();
+    expect(datos.lineas).not.toBeNull();
     const zs = new Set<number>();
     for (let i = 2; i < datos.rellenos!.positions.length; i += 3) {
       zs.add(datos.rellenos!.positions[i]);

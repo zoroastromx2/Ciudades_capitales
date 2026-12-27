@@ -19,6 +19,8 @@ jobs:
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
+    env:
+      NEXT_PUBLIC_BASE_PATH: /Ciudades_capitales
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -40,14 +42,11 @@ jobs:
       - name: Instalar dependencias Python
         run: python3 -m pip install -r requirements.txt
       - name: Verificar sintaxis y ejecutar pruebas
+        env:
+          SIHCA_REQUIRE_BROWSER: "1"
         run: |
           python3 -m py_compile scripts/build_data.py scripts/build_context.py scripts/build_ciudades.py scripts/publicacion.py tests/test_data.py tests/test_browser.py tests/test_publicacion.py tests/test_generadores.py
           python3 -m unittest discover -s tests -v
-      - name: Construir export con basePath de GitHub Pages
-        working-directory: web
-        env:
-          NEXT_PUBLIC_BASE_PATH: /Ciudades_capitales
-        run: npm run build
       - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
         with:

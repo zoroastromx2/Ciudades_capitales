@@ -22,12 +22,17 @@ export default function FichaEdificio({ info, ciudad, anio, exageracion, onCerra
   const cerrarRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
+    const anterior =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
     cerrarRef.current?.focus();
     const alPresionar = (e: KeyboardEvent) => {
       if (e.key === "Escape") onCerrar();
     };
     window.addEventListener("keydown", alPresionar);
-    return () => window.removeEventListener("keydown", alPresionar);
+    return () => {
+      window.removeEventListener("keydown", alPresionar);
+      if (anterior?.isConnected) anterior.focus();
+    };
   }, [onCerrar]);
 
   return (

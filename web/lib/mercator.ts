@@ -4,8 +4,8 @@ export const RADIO_TIERRA_M = 6378137;
 export const EXAGERACION_MIN = 0;
 export const EXAGERACION_MAX = 0.5;
 export const EXAGERACION_DEFECTO = 0.1;
-export const METROS_POR_GRADO_LAT = 110540;
-export const METROS_POR_GRADO_LON_ECUADOR = 111320;
+export const METROS_POR_GRADO_LAT = (RADIO_TIERRA_M * Math.PI) / 180;
+export const METROS_POR_GRADO_LON_ECUADOR = METROS_POR_GRADO_LAT;
 
 export function lonLatAMercator(lon: number, lat: number): [number, number] {
   const x = (lon + 180) / 360;

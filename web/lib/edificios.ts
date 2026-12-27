@@ -113,14 +113,17 @@ export function esFeaturePoligono(feature: Feature): feature is FeaturePoligono 
   return feature.geometry.type === "Polygon" || feature.geometry.type === "MultiPolygon";
 }
 
-function poligonosDeFeature(feature: FeaturePoligono): Posicion[][][] {
+export function poligonosDeFeature(feature: Feature): Posicion[][][] {
   if (feature.geometry.type === "Polygon") {
     return [feature.geometry.coordinates as Posicion[][]];
   }
-  return feature.geometry.coordinates as Posicion[][][];
+  if (feature.geometry.type === "MultiPolygon") {
+    return feature.geometry.coordinates as Posicion[][][];
+  }
+  return [];
 }
 
-function anilloAbierto(anillo: Posicion[]): Posicion[] {
+export function anilloAbierto(anillo: Posicion[]): Posicion[] {
   const puntos = anillo.map((p) => [p[0], p[1]] as Posicion);
   if (puntos.length > 1) {
     const primero = puntos[0];

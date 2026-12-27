@@ -143,9 +143,6 @@ export function edificioDelante(
   if (!(tEtiqueta > margen)) return false;
   const [ox, oy, oz] = origen;
   const [dx, dy, dz] = direccion;
-  const x1 = ox + dx * tEtiqueta;
-  const y1 = oy + dy * tEtiqueta;
-  const visitadas = new Set<number>();
   let bloqueado = false;
   const visitar = (cx: number, cy: number) => {
     if (bloqueado) return;
@@ -153,8 +150,6 @@ export function edificioDelante(
     if (!lista) return;
     const cajas = indice.cajas;
     for (const i of lista) {
-      if (visitadas.has(i)) continue;
-      visitadas.add(i);
       const k = i * 6;
       const t = rayoIntersecaCaja(
         ox,
@@ -176,7 +171,11 @@ export function edificioDelante(
       }
     }
   };
-  recorrerCeldasSegmento(ox, oy, x1, y1, indice.celda, visitar);
+  if (!Number.isFinite(tEtiqueta)) {
+    visitar(Math.floor(ox / indice.celda), Math.floor(oy / indice.celda));
+  } else {
+    recorrerCeldasSegmento(ox, oy, ox + dx * tEtiqueta, oy + dy * tEtiqueta, indice.celda, visitar);
+  }
   return bloqueado;
 }
 
@@ -201,6 +200,30 @@ export function terrenoOcluye(
   return false;
 }
 
+export function recorrerMuestrasCajaEtiqueta(
+  x: number,
+  y: number,
+  ancho: number,
+  alto: number,
+  rotacion: number,
+  visitar: (sx: number, sy: number) => boolean,
+): boolean {
+  if (ancho <= 0 || alto <= 0) return visitar(x, y);
+  const columnas = Math.max(3, Math.min(5, Math.ceil(ancho / 25)));
+  const filas = 3;
+  const rad = (rotacion * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  for (let fila = 0; fila < filas; fila++) {
+    const v = -alto * (fila / (filas - 1));
+    for (let col = 0; col < columnas; col++) {
+      const u = (ancho * col) / (columnas - 1);
+      if (visitar(x + u * cos - v * sin, y + u * sin + v * cos)) return true;
+    }
+  }
+  return false;
+}
+
 export function muestrearCajaEtiqueta(
   x: number,
   y: number,
@@ -208,27 +231,35 @@ export function muestrearCajaEtiqueta(
   alto: number,
   rotacion: number,
 ): [number, number][] {
-  if (ancho <= 0 || alto <= 0) return [[x, y]];
-  const columnas = Math.max(3, Math.min(5, Math.ceil(ancho / 25)));
-  const filas = 3;
-  const rad = (rotacion * Math.PI) / 180;
-  const cos = Math.cos(rad);
-  const sin = Math.sin(rad);
   const muestras: [number, number][] = [];
-  for (let fila = 0; fila < filas; fila++) {
-    const v = -alto * (fila / (filas - 1));
-    for (let col = 0; col < columnas; col++) {
-      const u = (ancho * col) / (columnas - 1);
-      muestras.push([x + u * cos - v * sin, y + u * sin + v * cos]);
-    }
-  }
-  // Centro primero: suele detectar solapes antes y ahorra muestras.
-  muestras.sort((a, b) => {
-    const da = Math.hypot(a[0] - (x + (ancho / 2) * cos + (alto / 2) * sin), a[1] - (y + (ancho / 2) * sin - (alto / 2) * cos));
-    const db = Math.hypot(b[0] - (x + (ancho / 2) * cos + (alto / 2) * sin), b[1] - (y + (ancho / 2) * sin - (alto / 2) * cos));
-    return da - db;
+  recorrerMuestrasCajaEtiqueta(x, y, ancho, alto, rotacion, (sx, sy) => {
+    muestras.push([sx, sy]);
+    return false;
   });
   return muestras;
+}
+
+export function recorrerMuestrasInsignia(
+  x: number,
+  y: number,
+  ancho: number,
+  alto: number,
+  visitar: (sx: number, sy: number) => boolean,
+): boolean {
+  const columnas = Math.max(3, Math.min(5, Math.ceil(ancho / 25)));
+  const filas = 4;
+  const minX = x - ancho / 2;
+  const maxX = x + ancho / 2;
+  const minY = y - alto - OFFSET_INSIGNIA_Y;
+  const maxY = y + RADIO_PUNTO_INSIGNIA;
+  for (let fila = 0; fila < filas; fila++) {
+    const py = minY + ((maxY - minY) * fila) / (filas - 1);
+    for (let col = 0; col < columnas; col++) {
+      const px = minX + ((maxX - minX) * col) / (columnas - 1);
+      if (visitar(px, py)) return true;
+    }
+  }
+  return false;
 }
 
 export function muestrearInsignia(
@@ -237,31 +268,22 @@ export function muestrearInsignia(
   ancho: number,
   alto: number,
 ): [number, number][] {
-  const columnas = Math.max(3, Math.min(5, Math.ceil(ancho / 25)));
-  const filas = 4;
-  const minX = x - ancho / 2;
-  const maxX = x + ancho / 2;
-  const minY = y - alto - OFFSET_INSIGNIA_Y;
-  const maxY = y + RADIO_PUNTO_INSIGNIA;
   const muestras: [number, number][] = [];
-  for (let fila = 0; fila < filas; fila++) {
-    const py = minY + ((maxY - minY) * fila) / (filas - 1);
-    for (let col = 0; col < columnas; col++) {
-      const px = minX + ((maxX - minX) * col) / (columnas - 1);
-      muestras.push([px, py]);
-    }
-  }
+  recorrerMuestrasInsignia(x, y, ancho, alto, (sx, sy) => {
+    muestras.push([sx, sy]);
+    return false;
+  });
   return muestras;
 }
 
-export function edificioEnRayo(
+function tramoRayoEnIndice(
   indice: IndiceEdificios,
   origen: readonly [number, number, number],
   direccion: readonly [number, number, number],
-): boolean {
+): [number, number] | null {
   const { minX, minY, maxX, maxY } = indice;
-  const [ox, oy, oz] = origen;
-  const [dx, dy, dz] = direccion;
+  const [ox, oy] = origen;
+  const [dx, dy] = direccion;
   let t0 = 0;
   let t1 = Infinity;
   const ejes: [number, number, number, number][] = [
@@ -270,7 +292,7 @@ export function edificioEnRayo(
   ];
   for (const [o, d, min, max] of ejes) {
     if (Math.abs(d) < 1e-12) {
-      if (o < min || o > max) return false;
+      if (o < min || o > max) return null;
       continue;
     }
     let a = (min - o) / d;
@@ -278,17 +300,83 @@ export function edificioEnRayo(
     if (a > b) [a, b] = [b, a];
     if (a > t0) t0 = a;
     if (b < t1) t1 = b;
-    if (t0 > t1) return false;
+    if (t0 > t1) return null;
   }
-  if (!(t1 > 0)) return false;
+  if (!(t1 > 0)) return null;
   const inicio = Math.max(0, t0);
-  if (inicio >= t1) return false;
+  if (inicio >= t1) return null;
+  return [inicio, t1];
+}
+
+export function edificioEnRayo(
+  indice: IndiceEdificios,
+  origen: readonly [number, number, number],
+  direccion: readonly [number, number, number],
+): boolean {
+  const tramo = tramoRayoEnIndice(indice, origen, direccion);
+  if (!tramo) return false;
+  const [inicio, fin] = tramo;
+  const [ox, oy, oz] = origen;
+  const [dx, dy, dz] = direccion;
   const origenCorte: [number, number, number] = [
     ox + dx * inicio,
     oy + dy * inicio,
     oz + dz * inicio,
   ];
-  return edificioDelante(indice, origenCorte, direccion, t1 - inicio, 0.01);
+  return edificioDelante(indice, origenCorte, direccion, fin - inicio, 0.01);
+}
+
+export function edificioMasCercano(
+  indice: IndiceEdificios,
+  origen: readonly [number, number, number],
+  direccion: readonly [number, number, number],
+): number | null {
+  const tramo = tramoRayoEnIndice(indice, origen, direccion);
+  if (!tramo) return null;
+  const [inicio, fin] = tramo;
+  const [ox, oy, oz] = origen;
+  const [dx, dy, dz] = direccion;
+  const cajas = indice.cajas;
+  let mejor: number | null = null;
+  let mejorT = Infinity;
+  const visitar = (cx: number, cy: number) => {
+    const lista = indice.celdas.get(`${cx},${cy}`);
+    if (!lista) return;
+    for (const i of lista) {
+      const k = i * 6;
+      const t = rayoIntersecaCaja(
+        ox,
+        oy,
+        oz,
+        dx,
+        dy,
+        dz,
+        cajas[k],
+        cajas[k + 1],
+        cajas[k + 2],
+        cajas[k + 3],
+        cajas[k + 4],
+        cajas[k + 5],
+      );
+      if (t !== null && t < mejorT) {
+        mejor = i;
+        mejorT = t;
+      }
+    }
+  };
+  if (!Number.isFinite(fin)) {
+    visitar(Math.floor(ox / indice.celda), Math.floor(oy / indice.celda));
+  } else {
+    recorrerCeldasSegmento(
+      ox + dx * inicio,
+      oy + dy * inicio,
+      ox + dx * fin,
+      oy + dy * fin,
+      indice.celda,
+      visitar,
+    );
+  }
+  return mejor;
 }
 
 export function rayoAlcanzaTerreno(

@@ -1,5 +1,6 @@
 import { Color, ShapeUtils, Vector2 } from "three";
 import { colorLineaCapa, paletaCapa } from "./capas";
+import { anilloAbierto, poligonosDeFeature } from "./edificios";
 import {
   aMetrosLocales,
   lonLatAMercator,
@@ -64,8 +65,6 @@ export interface DatosCapasVectoriales {
   lineas: GeometriaCapas | null;
   origenMercator: [number, number];
   escalaMercator: number;
-  cantidadPoligonos: number;
-  cantidadLineas: number;
 }
 
 export interface OpcionesCapasVectoriales {
@@ -73,26 +72,6 @@ export interface OpcionesCapasVectoriales {
   capasVisibles: ReadonlySet<string>;
   capasPorLayer: ReadonlyMap<string, CapaMeta>;
   elevacion: (lon: number, lat: number) => number;
-}
-
-function anilloAbierto(anillo: Posicion[]): [number, number][] {
-  const puntos: [number, number][] = anillo.map((p) => [p[0], p[1]]);
-  if (puntos.length > 1) {
-    const primero = puntos[0];
-    const ultimo = puntos[puntos.length - 1];
-    if (primero[0] === ultimo[0] && primero[1] === ultimo[1]) puntos.pop();
-  }
-  return puntos;
-}
-
-function poligonosDeFeature(feature: Feature): Posicion[][][] {
-  if (feature.geometry.type === "Polygon") {
-    return [feature.geometry.coordinates as Posicion[][]];
-  }
-  if (feature.geometry.type === "MultiPolygon") {
-    return feature.geometry.coordinates as Posicion[][][];
-  }
-  return [];
 }
 
 function lineasDeFeature(feature: Feature): Posicion[][] {
@@ -114,8 +93,6 @@ export function construirCapasVectoriales(
   const colRelleno: number[] = [];
   const posLinea: number[] = [];
   const colLinea: number[] = [];
-  let cantidadPoligonos = 0;
-  let cantidadLineas = 0;
 
   const colorRelleno = new Map<string, Color>();
   const colorBorde = new Map<string, Color>();
@@ -206,7 +183,6 @@ export function construirCapasVectoriales(
             agregarLinea(lon1, lat1, lon2, lat2, cBorde);
           }
         }
-        cantidadPoligonos++;
       }
       continue;
     }
@@ -224,7 +200,6 @@ export function construirCapasVectoriales(
           const [lon2, lat2] = linea[i + 1];
           agregarLinea(lon1, lat1, lon2, lat2, cLinea);
         }
-        cantidadLineas++;
       }
     }
   }
@@ -245,7 +220,5 @@ export function construirCapasVectoriales(
       : null,
     origenMercator: [ox, oy],
     escalaMercator: metrosAMercator(origen[1]),
-    cantidadPoligonos,
-    cantidadLineas,
   };
 }

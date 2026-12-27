@@ -72,7 +72,7 @@ cd web; npm run build
 
 ## Despliegue
 
-Cada push a `main` ejecuta `.github/workflows/pages.yml`: instala `web`, corre build/typecheck/lint/Vitest, ejecuta las pruebas Python (incluida la de navegador sobre `web/out`), reconstruye con `basePath=/Ciudades_capitales` y publica `web/out` en GitHub Pages. Las acciones están fijadas por SHA.
+Cada push a `main` ejecuta `.github/workflows/pages.yml`: instala `web`, construye una sola vez con `NEXT_PUBLIC_BASE_PATH=/Ciudades_capitales`, corre typecheck/lint/Vitest, ejecuta las pruebas Python (incluida la de navegador sobre `web/out` servido bajo ese prefijo) y publica `web/out` en GitHub Pages. Las acciones están fijadas por SHA.
 
 ## Estructura
 

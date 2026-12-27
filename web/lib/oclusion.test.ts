@@ -3,6 +3,7 @@ import {
   construirIndiceEdificios,
   edificioDelante,
   edificioEnRayo,
+  edificioMasCercano,
   muestrearCajaEtiqueta,
   muestrearInsignia,
   rayoAlcanzaTerreno,
@@ -106,6 +107,16 @@ describe("oclusión de etiquetas", () => {
     expect(edificioEnRayo(indice, [0, 0, 5], [0, 1, 0])).toBe(false);
     expect(edificioEnRayo(indice, [0, 0, 5], [1, 0, -1])).toBe(false);
     expect(edificioEnRayo(indice, [80, 0, 5], [1, 0, 0])).toBe(false);
+  });
+
+  it("elige el edificio más cercano aunque las cajas no estén ordenadas por distancia", () => {
+    const lejano = [60, -5, 0, 70, 5, 10];
+    const cercano = [10, -5, 0, 20, 5, 10];
+    const indice = construirIndiceEdificios(cajas(lejano, cercano), 20)!;
+    expect(edificioMasCercano(indice, [0, 0, 5], [1, 0, 0])).toBe(1);
+    expect(edificioMasCercano(indice, [50, 0, 5], [-1, 0, 0])).toBe(1);
+    expect(edificioMasCercano(indice, [200, 0, 5], [1, 0, 0])).toBeNull();
+    expect(edificioMasCercano(indice, [15, 0, 20], [0, 0, -1])).toBe(1);
   });
 
   it("muestrea toda la caja rotada de la etiqueta", () => {

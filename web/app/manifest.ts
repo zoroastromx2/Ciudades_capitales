@@ -7,7 +7,7 @@ export default function manifest(): MetadataRoute.Manifest {
     name: "SIHCA · Ciudades históricas en 3D",
     short_name: "SIHCA 3D",
     description:
-      "Atlas histórico 3D del crecimiento urbano de Aguascalientes, Baja California, Baja California Sur, Campeche y Coahuila.",
+      "Atlas histórico 3D del crecimiento urbano de Aguascalientes, Baja California, Baja California Sur, Campeche, Coahuila y Sonora.",
     lang: "es",
     start_url: "./",
     scope: "./",

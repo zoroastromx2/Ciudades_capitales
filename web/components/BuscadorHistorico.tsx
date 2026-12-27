@@ -70,17 +70,31 @@ export default function BuscadorHistorico({ entradas, capas, onSeleccionar }: Pr
         onKeyDown={(e) => {
           if (e.key === "ArrowDown") {
             e.preventDefault();
-            if (!abierto) setAbierto(true);
-            setActivo((i) => Math.max(0, Math.min(resultados.length - 1, i + 1)));
+            if (!abierto) {
+              if (consultaNormalizada) {
+                setAbierto(true);
+                setActivo(0);
+              }
+            } else {
+              setActivo((i) => Math.max(0, Math.min(resultados.length - 1, i + 1)));
+            }
           } else if (e.key === "ArrowUp") {
             e.preventDefault();
-            setActivo((i) => Math.max(0, i - 1));
+            if (!abierto) {
+              if (consultaNormalizada) {
+                setAbierto(true);
+                setActivo((i) => Math.min(i, Math.max(0, resultados.length - 1)));
+              }
+            } else {
+              setActivo((i) => Math.max(0, Math.min(resultados.length - 1, i - 1)));
+            }
           } else if (e.key === "Enter") {
             if (mostrarLista && resultados[indiceActivo]) {
               e.preventDefault();
               elegir(resultados[indiceActivo]);
             }
           } else if (e.key === "Escape") {
+            e.preventDefault();
             setAbierto(false);
           }
         }}

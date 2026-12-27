@@ -1,7 +1,33 @@
-import { describe, expect, it } from "vitest";
-import { esCiudades, esFeatureCollection, esHillshadeMeta, esMeta, esTerrenoDem } from "./datos";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  cargarHillshade,
+  cargarTerreno,
+  esCiudades,
+  esFeatureCollection,
+  esHillshadeMeta,
+  esMeta,
+  esTerrenoDem,
+} from "./datos";
 
 describe("validación de datos", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("propaga fallos reales de relieve/terreno y respeta abortos", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false, status: 404 })));
+    await expect(cargarHillshade("AGUASCA")).rejects.toThrow("HTTP 404");
+    await expect(cargarTerreno("AGUASCA")).rejects.toThrow("HTTP 404");
+
+    const controller = new AbortController();
+    controller.abort();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new DOMException("abortado", "AbortError");
+      }),
+    );
+    await expect(cargarHillshade("AGUASCA", controller.signal)).resolves.toBeNull();
+    await expect(cargarTerreno("AGUASCA", controller.signal)).resolves.toBeNull();
+  });
   it("rechaza el hillshade del esquema anterior sin variantes", () => {
     expect(
       esHillshadeMeta({

@@ -55,6 +55,7 @@ export default function Home() {
   const [busqueda, setBusqueda] = useState<EntradaBusqueda[]>([]);
   const [enfoque, setEnfoque] = useState<EnfoqueMapa | null>(null);
   const [edificioSeleccionado, setEdificioSeleccionado] = useState<InfoEdificio | null>(null);
+  const [intentoInicio, setIntentoInicio] = useState(0);
 
   const cacheRef = useRef(new Map<string, FeatureCollection>());
   const enfoqueSeqRef = useRef(0);
@@ -95,8 +96,16 @@ export default function Home() {
     try {
       const [m, h, t, b] = await Promise.all([
         cargarMeta(id, controller.signal),
-        cargarHillshade(id, controller.signal),
-        cargarTerreno(id, controller.signal),
+        cargarHillshade(id, controller.signal).catch((err: unknown) => {
+          if (controller.signal.aborted) throw err;
+          setErrorRelieve("No se pudo cargar el relieve local.");
+          return null;
+        }),
+        cargarTerreno(id, controller.signal).catch((err: unknown) => {
+          if (controller.signal.aborted) throw err;
+          setErrorRelieve("No se pudo cargar el relieve local.");
+          return null;
+        }),
         cargarBusqueda(id, controller.signal),
       ]);
       if (token !== ciudadTokenRef.current) return false;
@@ -148,6 +157,8 @@ export default function Home() {
   useEffect(() => {
     let cancelado = false;
     async function iniciar() {
+      setError(null);
+      setCargando(true);
       try {
         const lista = await cargarCiudades();
         if (cancelado) return;
@@ -170,7 +181,7 @@ export default function Home() {
       invalidar(ciudadTokenRef);
       invalidar(tokenRef);
     };
-  }, [cargarCiudad]);
+  }, [cargarCiudad, intentoInicio]);
 
   useEffect(() => {
     if (!ciudades.length || !ciudadSeleccionada) return;
@@ -314,6 +325,18 @@ export default function Home() {
     return (
       <main className="pantalla-carga">
         <p>{error ?? "Cargando mapa…"}</p>
+        {error ? (
+          <button
+            type="button"
+            onClick={() => {
+              setError(null);
+              setCargando(true);
+              setIntentoInicio((valor) => valor + 1);
+            }}
+          >
+            Reintentar
+          </button>
+        ) : null}
       </main>
     );
   }

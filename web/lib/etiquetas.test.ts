@@ -162,6 +162,19 @@ describe("etiquetas", () => {
     expect(visibles).toEqual([false, true, true, false]);
   });
 
+  it("no deja que una etiqueta descartada por oclusión bloquee a otra", () => {
+    const tapada = cajaEtiqueta(0, 0, 20, 10, 0);
+    const libre = cajaEtiqueta(5, -2, 20, 10, 0);
+    const visibles = colocarEtiquetas(
+      [
+        { prioridad: 100, texto: "TAPADA", caja: tapada },
+        { prioridad: 80, texto: "LIBRE", caja: libre },
+      ],
+      (indice) => indice === 0,
+    );
+    expect(visibles).toEqual([false, true]);
+  });
+
   it("construye etiquetas solo de capas visibles y las apoya en la elevación", () => {
     const capas = new Map<string, CapaMeta>([
       ["101", capaRio],

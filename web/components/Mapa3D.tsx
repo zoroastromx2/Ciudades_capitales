@@ -13,7 +13,6 @@ import {
   normalizarOrientacion,
   OFFSET_INSIGNIA_Y,
   tamanoEtiqueta,
-  type CajaEtiqueta,
   type EtiquetaDato,
 } from "@/lib/etiquetas";
 import {
@@ -68,6 +67,7 @@ interface EtiquetaDom {
   rotacion: number;
   ancho: number;
   alto: number;
+  fontPx: number;
   colisionVisible: boolean;
   oculta: boolean;
 }
@@ -209,6 +209,7 @@ export default function Mapa3D({
     if (!recolocar) return;
     colisionPendienteRef.current = false;
     const zoomRef = zoomRefEtiquetasRef.current;
+    let hayQueMedir = false;
     for (const item of lista) {
       const base = tamanoEtiqueta(item.dato.altura, zoom, zoomRef);
       const px = item.dato.esInsignia
@@ -216,48 +217,62 @@ export default function Mapa3D({
         : base;
       const medible = px >= 0.5 && Number.isFinite(item.x);
       item.el.style.display = medible ? "" : "none";
-      if (medible) item.el.style.fontSize = `${px.toFixed(2)}px`;
+      if (!medible) continue;
+      if (item.ancho <= 0 || item.alto <= 0 || item.fontPx !== px) {
+        item.el.style.fontSize = `${px.toFixed(2)}px`;
+        item.fontPx = px;
+        hayQueMedir = true;
+      }
+    }
+    if (hayQueMedir) {
+      for (const item of lista) {
+        if (item.el.style.display === "none") continue;
+        item.ancho = item.el.offsetWidth;
+        item.alto = item.el.offsetHeight;
+      }
     }
     const candidatas = lista.map((item) => ({
       prioridad: item.dato.prioridad,
       texto: item.dato.texto,
-      caja: null as CajaEtiqueta | null,
+      caja:
+        item.el.style.display !== "none" && item.ancho > 0 && item.alto > 0
+          ? item.dato.esInsignia
+            ? cajaEtiquetaInsignia(item.x, item.y, item.ancho, item.alto)
+            : cajaEtiqueta(item.x, item.y, item.ancho, item.alto, item.rotacion)
+          : null,
     }));
-    for (let i = 0; i < lista.length; i++) {
+    const ocultas = new Array<boolean>(lista.length).fill(false);
+    const visibles = colocarEtiquetas(candidatas, (i) => {
       const item = lista[i];
-      if (item.el.style.display === "none") continue;
-      const w = item.el.offsetWidth;
-      const h = item.el.offsetHeight;
-      item.ancho = w;
-      item.alto = h;
-      if (w <= 0 || h <= 0) continue;
-      candidatas[i].caja = item.dato.esInsignia
-        ? cajaEtiquetaInsignia(item.x, item.y, w, h)
-        : cajaEtiqueta(item.x, item.y, w, h, item.rotacion);
-    }
-    const visibles = colocarEtiquetas(candidatas);
+      const oculta =
+        capaRef.current?.estaOcluidaEtiqueta(
+          item.dato.localX,
+          item.dato.localY,
+          item.dato.z,
+          item.x,
+          item.y,
+          ancho,
+          alto,
+          item.ancho,
+          item.alto,
+          item.rotacion,
+          item.dato.esInsignia,
+        ) ?? false;
+      ocultas[i] = oculta;
+      return oculta;
+    });
     for (let i = 0; i < lista.length; i++) {
       const item = lista[i];
       const visible = !!candidatas[i].caja && visibles[i];
       item.colisionVisible = visible;
       if (visible) {
-        const oculta =
-          capaRef.current?.estaOcluidaEtiqueta(
-            item.dato.localX,
-            item.dato.localY,
-            item.dato.z,
-            item.x,
-            item.y,
-            ancho,
-            alto,
-            item.ancho,
-            item.alto,
-            item.rotacion,
-            item.dato.esInsignia,
-          ) ?? false;
-        item.oculta = oculta;
-        item.el.dataset.oculta = oculta ? "1" : "0";
-        item.el.style.display = oculta ? "none" : "";
+        item.oculta = false;
+        item.el.dataset.oculta = "0";
+        item.el.style.display = "";
+      } else if (ocultas[i]) {
+        item.oculta = true;
+        item.el.dataset.oculta = "1";
+        item.el.style.display = "none";
       } else {
         item.oculta = false;
         item.el.dataset.oculta = "0";
@@ -642,6 +657,7 @@ export default function Mapa3D({
         rotacion: dato.rotacion,
         ancho: 0,
         alto: 0,
+        fontPx: 0,
         colisionVisible: false,
         oculta: false,
       };

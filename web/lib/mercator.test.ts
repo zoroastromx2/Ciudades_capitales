@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   EXAGERACION_DEFECTO,
+  RADIO_TIERRA_M,
   aMetrosLocales,
   limitarExageracion,
   lonLatAMercator,
@@ -27,6 +28,8 @@ describe("mercator", () => {
     const [lon, lat] = metrosLocalesALonLat(x, y, origen);
     expect(lon).toBeCloseTo(-102.29, 9);
     expect(lat).toBeCloseTo(21.89, 9);
+    const [, unGradoLat] = aMetrosLocales(origen[0], origen[1] + 1, origen);
+    expect(-unGradoLat).toBeCloseTo((RADIO_TIERRA_M * Math.PI) / 180, 6);
   });
 
   it("acota la exageración entre 0 y 0.5", () => {
