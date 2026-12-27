@@ -896,7 +896,7 @@ class TestNavegador(unittest.TestCase):
         s.esperar("document.getElementById('titulo-corte')?.textContent === 'Villa de la Asunción'", timeout=12)
         self.assertEqual(
             s.eval("[...document.querySelectorAll('#selector-ciudad option')].map(o => o.value).join(',')"),
-            "AGUASCA,MEXICALI,LAPAZ,CAMPECHE,SALTILLO",
+            "AGUASCA,MEXICALI,LAPAZ,CAMPECHE,SALTILLO,HERMOSIL",
         )
         s.seleccionar("#selector-ciudad", "MEXICALI")
         s.esperar("document.getElementById('anio').textContent === '1902'", timeout=15)
@@ -920,6 +920,51 @@ class TestNavegador(unittest.TestCase):
             timeout=12,
         )
         self.assertEqual(s.errores_js(), [])
+
+    def test_url_ciudad_sonora_y_copiar_enlace(self):
+        s = SesionNavegador(self.servidor.url + "?ciudad=sonora")
+        try:
+            s.esperar("document.getElementById('selector-ciudad')?.value === 'HERMOSIL'", timeout=15)
+            s.esperar("document.getElementById('anio')?.textContent === '1748'", timeout=12)
+            self.assertEqual(
+                s.eval("document.getElementById('titulo-corte').textContent"),
+                "Real Precidio de San Pedro de la Conquista del Pitic",
+            )
+            self.assertEqual(s.eval("document.getElementById('resumen-manzanas').textContent"), "19")
+            self.assertIn("Sonora", s.eval("document.getElementById('mapa').getAttribute('aria-label')"))
+            self.assertIn("Sonora", s.eval("document.title"))
+            s.esperar(
+                "document.getElementById('mapa').dataset.terreno === 'visible' "
+                "&& Number(document.getElementById('mapa').dataset.edificios) > 0",
+                timeout=12,
+            )
+            self.assertEqual(
+                s.eval("new URL(location.href).searchParams.get('ciudad')"),
+                "sonora",
+            )
+            s.eval(
+                "Object.defineProperty(navigator, 'clipboard', {"
+                " value: { writeText: async (t) => { window.__linkCopiado = t; } },"
+                " configurable: true })"
+            )
+            s.eval("document.getElementById('btn-copiar-enlace').click()")
+            s.esperar("window.__linkCopiado?.includes('ciudad=sonora')")
+            s.esperar("document.getElementById('btn-copiar-enlace').textContent.includes('Copiado')")
+            self.assertEqual(
+                s.eval("window.__linkCopiado"),
+                self.servidor.url + "?ciudad=sonora",
+            )
+
+            s.seleccionar("#selector-ciudad", "MEXICALI")
+            s.esperar("document.getElementById('anio').textContent === '1902'", timeout=15)
+            s.esperar("new URL(location.href).searchParams.get('ciudad') === 'baja-california'")
+            self.assertEqual(
+                s.eval("document.getElementById('btn-copiar-enlace').textContent"),
+                "Copiar enlace",
+            )
+            self.assertEqual(s.errores_js(), [])
+        finally:
+            s.cerrar()
 
     def test_cambio_a_ciudades_nuevas(self):
         s = self.sesion

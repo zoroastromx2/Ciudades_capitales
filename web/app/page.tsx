@@ -17,6 +17,7 @@ import {
 import type { InfoEdificio } from "@/lib/edificios";
 import { EXAGERACION_DEFECTO, limitarExageracion } from "@/lib/mercator";
 import { FACTOR_RELIEVE_DEFECTO, limitarFactorRelieve } from "@/lib/terreno";
+import { ciudadDesdeUrl, urlConCiudad } from "@/lib/urlCiudad";
 import type {
   CiudadResumen,
   FeatureCollection,
@@ -151,7 +152,8 @@ export default function Home() {
         const lista = await cargarCiudades();
         if (cancelado) return;
         setCiudades(lista);
-        await cargarCiudad(lista[0].id);
+        const inicial = ciudadDesdeUrl(lista, window.location.search) ?? lista[0];
+        await cargarCiudad(inicial.id);
       } catch (err) {
         if (cancelado) return;
         setError(
@@ -169,6 +171,16 @@ export default function Home() {
       invalidar(tokenRef);
     };
   }, [cargarCiudad]);
+
+  useEffect(() => {
+    if (!ciudades.length || !ciudadSeleccionada) return;
+    const ciudad = ciudades.find((c) => c.id === ciudadSeleccionada);
+    if (!ciudad) return;
+    const destino = urlConCiudad(window.location.href, ciudad);
+    if (destino !== window.location.href) {
+      window.history.replaceState(null, "", destino);
+    }
+  }, [ciudades, ciudadSeleccionada]);
 
   const podarCache = useCallback((indice: number, metaUsada: Meta) => {
     const permitidos = new Set<string>();

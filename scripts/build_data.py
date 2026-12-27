@@ -51,6 +51,14 @@ CIUDADES = {
         ),
         "simbolo_polilinea_bbox": (289480.0, 2823750.0, 292030.0, 2825830.0),
     },
+    "HERMOSIL": {
+        "nombre": "Sonora",
+        "simbolo_arcos": (
+            (493178.29635190964, 3224244.514842987),
+            (494206.99766016006, 3224325.1844444275),
+        ),
+        "simbolo_polilinea_bbox": (492800.0, 3222850.0, 494550.0, 3224250.0),
+    },
 }
 TITULO_LAYER = "012"
 CONECTORES_TITULO = {"de", "del", "la", "las", "los", "y"}
@@ -93,7 +101,7 @@ def construir_titulo(lineas: list[tuple[float, str]]) -> str:
     """Arma el nombre histórico de la ciudad desde los textos de título (capa 012)."""
     partes = []
     for _, texto in sorted(lineas, key=lambda t: -t[0]):
-        limpio = re.sub(r"\bEN\s+EL\s+AÑO\s+DE\s+\d{4}\b", " ", texto or "", flags=re.IGNORECASE)
+        limpio = re.sub(r"\bEN\s+EL\s+AÑO(?:\s+DE)?\s+\d{4}\b", " ", texto or "", flags=re.IGNORECASE)
         limpio = re.sub(r"\s+", " ", limpio).strip(" ,.;")
         if limpio:
             partes.append(limpio)

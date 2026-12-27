@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 
 # Orden oficial de las entidades ya publicadas; las demás van al final por id.
-ORDEN = ["AGUASCA", "MEXICALI", "LAPAZ", "CAMPECHE", "SALTILLO"]
+ORDEN = ["AGUASCA", "MEXICALI", "LAPAZ", "CAMPECHE", "SALTILLO", "HERMOSIL"]
 
 
 def main() -> None:

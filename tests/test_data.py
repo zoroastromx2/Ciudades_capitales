@@ -31,6 +31,7 @@ CIUDADES_ESPERADAS = [
     {"id": "LAPAZ", "nombre": "Baja California Sur"},
     {"id": "CAMPECHE", "nombre": "Campeche"},
     {"id": "SALTILLO", "nombre": "Coahuila"},
+    {"id": "HERMOSIL", "nombre": "Sonora"},
 ]
 CORTES_ESPERADOS = {
     "AGUASCA": [f"{i:02d}" for i in range(1, 10)],
@@ -38,6 +39,7 @@ CORTES_ESPERADOS = {
     "LAPAZ": ["02", "03", "04", "05", "08", "09", "10", "11"],
     "CAMPECHE": ["01", "02", "03", "04", "05", "06", "07"],
     "SALTILLO": ["01", "02", "03", "04", "05", "06", "07", "08"],
+    "HERMOSIL": ["01", "02", "03", "04", "05", "06", "07", "08"],
 }
 CORTES_MEXICALI = CORTES_ESPERADOS["MEXICALI"]
 ANIOS_MEXICALI = ["1902", "1932", "1949", "1968", "1975", "1993"]
@@ -77,6 +79,18 @@ CIUDADES_NUEVAS = {
         "capas": 50,
         "stats_012": ((104, 158.1), (6230, 3648.1)),
     },
+    "HERMOSIL": {
+        "ciudad": "Sonora",
+        "crs": "EPSG:32612",
+        "anios": ["1748", "1783", "1835", "1895", "1916", "1947", "1966", "1993"],
+        "titulos": [
+            "Real Precidio de San Pedro de la Conquista del Pitic",
+            "Villa del Pitic",
+        ] + ["Ciudad de Hermosillo"] * 6,
+        "bounds": ((28.9, 29.25), (-111.2, -110.75)),
+        "capas": 72,
+        "stats_012": ((19, 0.9), (7113, 4022.2)),
+    },
 }
 ELEVACIONES_ESPERADAS = {
     "AGUASCA": (1000, 4000),
@@ -84,6 +98,7 @@ ELEVACIONES_ESPERADAS = {
     "LAPAZ": (-100, 1000),
     "CAMPECHE": (-100, 300),
     "SALTILLO": (500, 4000),
+    "HERMOSIL": (0, 1000),
 }
 
 
@@ -120,7 +135,8 @@ class TestDatosGenerados(unittest.TestCase):
             "components/DialogoFuentes.tsx",
             "lib/capa3d.ts", "lib/capas.ts", "lib/capasVectoriales.ts", "lib/datos.ts",
             "lib/busqueda.ts", "lib/edificios.ts", "lib/etiquetas.ts", "lib/fachadas.ts",
-            "lib/mercator.ts", "lib/oclusion.ts", "lib/sombra.ts", "lib/terreno.ts", "lib/tipos.ts",
+            "lib/mercator.ts", "lib/oclusion.ts", "lib/sombra.ts", "lib/terreno.ts",
+            "lib/tipos.ts", "lib/urlCiudad.ts",
             "public/maplibre-gl-worker.js", "public/iconos/icon-192.png",
             "public/iconos/icon-512.png", "public/iconos/icon-maskable-512.png",
         ]:
@@ -213,6 +229,7 @@ class TestDatosGenerados(unittest.TestCase):
             "LAPAZ": ((23.9, 24.3), (-110.6, -110.1)),
             "CAMPECHE": ((19.6, 20.1), (-90.8, -90.3)),
             "SALTILLO": ((25.1, 25.7), (-101.3, -100.6)),
+            "HERMOSIL": ((28.8, 29.3), (-111.3, -110.7)),
         }
         for localidad, ((lat_a, lat_b), (lon_a, lon_b)) in rangos.items():
             meta = cargar_meta(localidad)
@@ -249,11 +266,15 @@ class TestDatosGenerados(unittest.TestCase):
         self.assertIn("CapaManzanas3D", mapa)
         panel = (WEB / "components" / "PanelCortes.tsx").read_text(encoding="utf-8")
         for ident in (
-            'id="selector-ciudad"', 'id="chk-relieve"', 'id="chk-mapa-base"', 'id="btn-3d"',
+            'id="selector-ciudad"', 'id="btn-copiar-enlace"',
+            'id="chk-relieve"', 'id="chk-mapa-base"', 'id="btn-3d"',
             'id="slider-exageracion"', 'id="slider-relieve"', 'id="btn-play"',
             "BuscadorHistorico", "DialogoFuentes",
         ):
             self.assertIn(ident, panel)
+        pagina = (WEB / "app" / "page.tsx").read_text(encoding="utf-8")
+        self.assertIn("ciudadDesdeUrl", pagina)
+        self.assertIn("urlConCiudad", pagina)
         self.assertNotIn('id="capas"', panel)
         self.assertNotIn("capas-seccion", panel)
         panel_capas = (WEB / "components" / "PanelCapas.tsx").read_text(encoding="utf-8")
@@ -318,6 +339,7 @@ class TestDatosGenerados(unittest.TestCase):
             "LAPAZ": (18733, 1726),
             "CAMPECHE": (8457, 1586),
             "SALTILLO": (32456, 3669),
+            "HERMOSIL": (27257, 2925),
         }
         for localidad, cortes in CORTES_ESPERADOS.items():
             meta = cargar_meta(localidad)
@@ -352,7 +374,7 @@ class TestDatosGenerados(unittest.TestCase):
             peso = sum(p.stat().st_size for p in (DATA / localidad).rglob("*") if p.is_file())
             self.assertLess(peso, 12 * 1024 * 1024, f"{localidad} pesa {peso / 1048576:.2f} MB")
         total = sum(p.stat().st_size for p in (WEB / "public").rglob("*") if p.is_file())
-        self.assertLess(total, 40 * 1024 * 1024, f"web/public pesa {total / 1048576:.2f} MB")
+        self.assertLess(total, 48 * 1024 * 1024, f"web/public pesa {total / 1048576:.2f} MB")
 
     def test_etiquetas_y_angulo_en_grados(self):
         fc01 = self.cortes["01"]
@@ -394,6 +416,7 @@ class TestDatosGenerados(unittest.TestCase):
             ("LAPAZ", "Baja California Sur"),
             ("CAMPECHE", "Campeche"),
             ("SALTILLO", "Coahuila"),
+            ("HERMOSIL", "Sonora"),
         ]:
             self.assertIn(localidad, build_data.CIUDADES)
             self.assertEqual(build_data.CIUDADES[localidad]["nombre"], nombre)
@@ -414,8 +437,16 @@ class TestDatosGenerados(unittest.TestCase):
             [nombre for _, nombre in tiles_saltillo],
             ["copernicus_N25_W102.tif", "copernicus_N25_W101.tif"],
         )
+        tiles_hermosillo = build_context.tiles_dem(cargar_meta("HERMOSIL")["bounds"], 0.05)
+        self.assertEqual(
+            [nombre for _, nombre in tiles_hermosillo],
+            [
+                "copernicus_N28_W112.tif", "copernicus_N28_W111.tif",
+                "copernicus_N29_W112.tif", "copernicus_N29_W111.tif",
+            ],
+        )
         with self.assertRaises(SystemExit):
-            build_context.tile_dem(cargar_meta("SALTILLO")["bounds"], 0.05)
+            build_context.tile_dem(cargar_meta("HERMOSIL")["bounds"], 0.05)
         with self.assertRaises(SystemExit):
             build_context.tile_dem([[10.1, -102.1], [10.2, -102.0]], 0.05)
 
@@ -625,6 +656,7 @@ class TestDatosGenerados(unittest.TestCase):
                     "LAPAZ": lambda c: 2,
                     "CAMPECHE": lambda c: 1,
                     "SALTILLO": lambda c: 1,
+                    "HERMOSIL": lambda c: 2 if c in ("01", "08") else 1,
                 }[localidad](corte)
                 self.assertEqual(
                     excluidos_simbolo, simbolo_esperado,

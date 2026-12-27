@@ -83,11 +83,27 @@ body {
   text-transform: uppercase;
 }
 
+.selector-fila {
+  align-items: center;
+  display: flex;
+  gap: 6px;
+  margin: 8px 0 10px;
+}
+
 .selector-ciudad {
   align-items: center;
   display: flex;
   gap: 8px;
-  margin: 8px 0 10px;
+  margin: 0;
+  min-width: 0;
+  flex: 1;
+}
+
+.btn-enlace {
+  flex: 0 0 auto;
+  font-size: 11px;
+  padding: 7px 8px;
+  white-space: nowrap;
 }
 
 .selector-ciudad span {

@@ -44,6 +44,10 @@ class TestGeneradores(unittest.TestCase):
             self.bd.construir_titulo([(1, "VILLA DE AGUASCALIENTES ,;")]),
             "Villa de Aguascalientes",
         )
+        self.assertEqual(
+            self.bd.construir_titulo([(1, "CIUDAD DE HERMOSILLO EN EL AÑO 1895")]),
+            "Ciudad de Hermosillo",
+        )
         self.assertEqual(self.bd.construir_titulo([]), "")
 
     def test_grados(self):
@@ -62,6 +66,7 @@ class TestGeneradores(unittest.TestCase):
             ("LAPAZ", (566207.8523015976, 2675304.8271980286), (565890, 2674748, 567511, 2674750)),
             ("CAMPECHE", (754378.378320694, 2202103.142250061), (754060, 2201547, 755682, 2201549)),
             ("SALTILLO", (290014.1980948448, 2825837.946281433), (289537, 2825003, 291970, 2825006)),
+            ("HERMOSIL", (493178.29635190964, 3224244.514842987), (492800, 3222850, 494550, 3224250)),
         ]:
             cfg = self.bd.CIUDADES[localidad]
             self.assertTrue(self.bd.es_simbolo_arco("012", arc_x, arc_y, cfg), localidad)
@@ -77,6 +82,7 @@ class TestGeneradores(unittest.TestCase):
             out = Path(tmp)
             ciudades = [
                 ("SALTILLO", "Coahuila"),
+                ("HERMOSIL", "Sonora"),
                 ("CAMPECHE", "Campeche"),
                 ("LAPAZ", "Baja California Sur"),
                 ("MEXICALI", "Baja California"),
@@ -103,6 +109,7 @@ class TestGeneradores(unittest.TestCase):
                     {"id": "LAPAZ", "nombre": "Baja California Sur"},
                     {"id": "CAMPECHE", "nombre": "Campeche"},
                     {"id": "SALTILLO", "nombre": "Coahuila"},
+                    {"id": "HERMOSIL", "nombre": "Sonora"},
                 ],
             )
             (out / "MEXICALI" / "meta.json").write_text(

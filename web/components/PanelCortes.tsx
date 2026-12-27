@@ -1,12 +1,13 @@
 "use client";
 
-import { useId } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import BuscadorHistorico from "@/components/BuscadorHistorico";
 import DialogoFuentes from "@/components/DialogoFuentes";
 import type { EntradaBusqueda } from "@/lib/busqueda";
 import type { CiudadResumen, CorteMeta, Meta } from "@/lib/tipos";
 import { EXAGERACION_MAX, EXAGERACION_MIN } from "@/lib/mercator";
 import { FACTOR_RELIEVE_MAX, FACTOR_RELIEVE_MIN } from "@/lib/terreno";
+import { urlConCiudad } from "@/lib/urlCiudad";
 
 interface Props {
   ciudades: CiudadResumen[];
@@ -67,30 +68,72 @@ export default function PanelCortes({
   const sliderId = useId();
   const exagId = useId();
   const relieveId = useId();
+  const [copiadoId, setCopiadoId] = useState<string | null>(null);
+  const copiaTimerRef = useRef<number | null>(null);
   const titulo = corteMeta.titulo || meta.ciudad;
   const st = corteMeta.stats["012"];
   const rango = `${meta.cortes[0].anio}–${meta.cortes[meta.cortes.length - 1].anio}`;
   const indice = idx + 1;
+  const copiado = copiadoId === ciudadSeleccionada;
+
+  useEffect(() => {
+    return () => {
+      if (copiaTimerRef.current !== null) {
+        window.clearTimeout(copiaTimerRef.current);
+        copiaTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  const copiarEnlace = async () => {
+    const ciudad = ciudades.find((c) => c.id === ciudadSeleccionada);
+    if (!ciudad) return;
+    const url = urlConCiudad(window.location.href, ciudad);
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error("clipboard no disponible");
+      await navigator.clipboard.writeText(url);
+      setCopiadoId(ciudadSeleccionada);
+      if (copiaTimerRef.current !== null) window.clearTimeout(copiaTimerRef.current);
+      copiaTimerRef.current = window.setTimeout(() => {
+        setCopiadoId(null);
+        copiaTimerRef.current = null;
+      }, 1800);
+    } catch {
+      window.prompt("Copia el enlace de la ciudad:", url);
+    }
+  };
 
   return (
     <aside id="panel" aria-label="Controles del mapa">
       <header className="cabecera">
         <p className="eyebrow">SIHCA · {meta.ciudad}</p>
-        <label className="selector-ciudad" htmlFor="selector-ciudad">
-          <span>Ciudad</span>
-          <select
-            id="selector-ciudad"
-            value={ciudadSeleccionada}
-            onChange={(e) => onCambiarCiudad(e.target.value)}
-            aria-label="Elegir ciudad"
+        <div className="selector-fila">
+          <label className="selector-ciudad" htmlFor="selector-ciudad">
+            <span>Ciudad</span>
+            <select
+              id="selector-ciudad"
+              value={ciudadSeleccionada}
+              onChange={(e) => onCambiarCiudad(e.target.value)}
+              aria-label="Elegir ciudad"
+            >
+              {ciudades.map((ciudad) => (
+                <option key={ciudad.id} value={ciudad.id}>
+                  {ciudad.nombre}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button
+            id="btn-copiar-enlace"
+            type="button"
+            className="btn-enlace"
+            aria-label={`Copiar enlace de ${meta.ciudad}`}
+            title="Copiar enlace de esta ciudad"
+            onClick={() => void copiarEnlace()}
           >
-            {ciudades.map((ciudad) => (
-              <option key={ciudad.id} value={ciudad.id}>
-                {ciudad.nombre}
-              </option>
-            ))}
-          </select>
-        </label>
+            {copiado ? "Copiado" : "Copiar enlace"}
+          </button>
+        </div>
         <h1 id="titulo-corte" className={titulo.length > 26 ? "titulo-largo" : undefined}>
           {titulo}
         </h1>
