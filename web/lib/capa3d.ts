@@ -60,6 +60,8 @@ export class CapaManzanas3D implements CustomLayerInterface {
   private camera = new THREE.Camera();
   private scene = new THREE.Scene();
   private escenaTerreno = new THREE.Scene();
+  private proyeccionLocal = new THREE.Matrix4();
+  private traslacionOrigen = new THREE.Matrix4();
   private renderer?: THREE.WebGLRenderer;
   private mesh?: THREE.Mesh;
   private material?: THREE.MeshLambertMaterial;
@@ -226,29 +228,36 @@ export class CapaManzanas3D implements CustomLayerInterface {
       const px = this.origenMercator[0] * worldSize;
       const py = this.origenMercator[1] * worldSize;
       if (this.mesh) {
-        this.mesh.position.set(px, py, 0);
+        this.mesh.position.set(0, 0, 0);
         this.mesh.scale.set(escalaXY, escalaXY, 1);
         this.mesh.updateMatrixWorld(true);
       }
       if (this.terrenoMesh) {
-        this.terrenoMesh.position.set(px, py, 0);
+        this.terrenoMesh.position.set(0, 0, 0);
         this.terrenoMesh.scale.set(escalaXY, escalaXY, this.factorTerreno);
         this.terrenoMesh.updateMatrixWorld(true);
       }
       if (this.sombraTerrenoMesh) {
-        this.sombraTerrenoMesh.position.set(px, py, 0);
+        this.sombraTerrenoMesh.position.set(0, 0, 0);
         this.sombraTerrenoMesh.scale.set(escalaXY, escalaXY, this.factorTerreno);
         this.sombraTerrenoMesh.updateMatrixWorld(true);
       }
       for (const malla of [this.rellenosMesh, this.lineasMesh]) {
         if (!malla) continue;
-        malla.position.set(px, py, 0);
+        malla.position.set(0, 0, 0);
         malla.scale.set(escalaXY, escalaXY, 1);
         malla.updateMatrixWorld(true);
       }
       this.actualizarSol(px, py, escalaXY);
+      // Rebase en el origen local: evita traslaciones de millones de píxeles en
+      // float32, que al mover/rotar la cámara hacían fallar la profundidad de techos.
+      this.proyeccionLocal.fromArray(Array.from(options.modelViewProjectionMatrix));
+      this.traslacionOrigen.makeTranslation(px, py, 0);
+      this.proyeccionLocal.multiply(this.traslacionOrigen);
+      this.camera.projectionMatrix.copy(this.proyeccionLocal);
+    } else {
+      this.camera.projectionMatrix.fromArray(Array.from(options.modelViewProjectionMatrix));
     }
-    this.camera.projectionMatrix.fromArray(Array.from(options.modelViewProjectionMatrix));
     this.camera.projectionMatrixInverse.copy(this.camera.projectionMatrix).invert();
     this.renderer.resetState();
     // El terreno se dibuja aparte y se limpia su profundidad: comparte la matriz
@@ -502,9 +511,8 @@ export class CapaManzanas3D implements CustomLayerInterface {
       radio * 2,
       1024,
     );
-    const centroLuz = new THREE.Vector3(centro.x, centro.y, centro.z);
-    sol.target.position.copy(centroLuz);
-    sol.position.copy(centroLuz).addScaledVector(direccion, 3500);
+    sol.target.position.set(centro.x - px, centro.y - py, centro.z);
+    sol.position.copy(sol.target.position).addScaledVector(direccion, 3500);
     if (Math.abs(radio - this.radioSombra) > 0.5) {
       const camara = sol.shadow.camera as THREE.OrthographicCamera;
       camara.left = -radio;
