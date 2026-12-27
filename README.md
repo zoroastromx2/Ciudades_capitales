@@ -9,7 +9,7 @@ Créditos: las sombras estabilizadas y las fachadas procedurales adaptan ideas d
 ## Requisitos
 
 - Node.js 22+ y npm (para `web/`).
-- Python 3.15 + dependencias de [`requirements.txt`](requirements.txt) (solo para regenerar datos y correr pruebas de datos).
+- Python 3.15 + dependencias de [`scripts/requirements.txt`](scripts/requirements.txt) (solo para regenerar datos y correr pruebas de datos).
 - Datos fuente (solo lectura, fuera del repo): carpeta `EXPORT_GEO` con las subcarpetas `AGUASCA`, `MEXICALI`, `LAPAZ`, `CAMPECHE`, `SALTILLO` y `HERMOSIL` (cada una con `NN/parquet/`).
 - Para pruebas de navegador: Chrome o Edge instalado (si falta, esa prueba se omite).
 
@@ -27,7 +27,7 @@ La ruta pública del sitio se configura al construir con `NEXT_PUBLIC_BASE_PATH`
 
 ```powershell
 # Dependencias Python (datos/pruebas)
-python -m pip install -r requirements.txt
+python -m pip install -r scripts\requirements.txt
 
 # Generar datos JSON por ciudad en web\public\data\<LOCALIDAD> (escritura atómica)
 python scripts\build_data.py --city AGUASCA
@@ -103,5 +103,5 @@ SPEC-etiquetas-caja-completa.md delta V13 (oclusión de la caja completa de text
 SPEC-sonora26-url-ciudad.md  delta V14 (Sonora/Hermosillo y URL compartible por ciudad)
 SPEC-etiquetas-rasgos-badge.md delta V15 (insignias de rasgos y equipamiento)
 SPEC.md                      especificación histórica V1
-requirements.txt             dependencias Python fijadas
+scripts/requirements.txt     dependencias Python fijadas
 ```
