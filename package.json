@@ -1,0 +1,16 @@
+{
+  "name": "ciudades-capitales",
+  "version": "2.0.0",
+  "private": true,
+  "workspaces": [
+    "web"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace=sihca-manzanas-3d",
+    "build": "npm run build --workspace=sihca-manzanas-3d",
+    "start": "npm run start --workspace=sihca-manzanas-3d",
+    "typecheck": "npm run typecheck --workspace=sihca-manzanas-3d",
+    "lint": "npm run lint --workspace=sihca-manzanas-3d",
+    "test": "npm run test --workspace=sihca-manzanas-3d"
+  }
+}
