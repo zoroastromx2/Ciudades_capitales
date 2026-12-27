@@ -64,6 +64,8 @@ export class CapaManzanas3D implements CustomLayerInterface {
   private material?: THREE.MeshLambertMaterial;
   private geometria?: THREE.BufferGeometry;
   private cajas?: Float32Array;
+  private resaltadoMesh?: THREE.LineSegments;
+  private materialResaltado?: THREE.LineBasicMaterial;
   private sol?: THREE.DirectionalLight;
   private terrenoMesh?: THREE.Mesh;
   private materialTerreno?: THREE.MeshBasicMaterial;
@@ -169,6 +171,22 @@ export class CapaManzanas3D implements CustomLayerInterface {
     // deja el programa en FLAT_SHADED (normales por derivadas) y produce ruido al extruir.
     this.mesh.visible = false;
     this.scene.add(this.mesh);
+    const cajaBase = new THREE.BoxGeometry(1, 1, 1);
+    this.materialResaltado = new THREE.LineBasicMaterial({
+      color: 0xd8653a,
+      transparent: true,
+      opacity: 0.95,
+      depthTest: false,
+    });
+    this.resaltadoMesh = new THREE.LineSegments(
+      new THREE.EdgesGeometry(cajaBase),
+      this.materialResaltado,
+    );
+    cajaBase.dispose();
+    this.resaltadoMesh.visible = false;
+    this.resaltadoMesh.frustumCulled = false;
+    this.resaltadoMesh.renderOrder = 3;
+    this.mesh.add(this.resaltadoMesh);
 
     this.materialRellenos = new THREE.MeshBasicMaterial({
       vertexColors: true,
@@ -262,8 +280,12 @@ export class CapaManzanas3D implements CustomLayerInterface {
     this.materialSombraTerreno?.dispose();
     this.materialRellenos?.dispose();
     this.materialLineas?.dispose();
+    this.materialResaltado?.dispose();
+    this.resaltadoMesh?.geometry.dispose();
     this.renderer?.dispose();
     this.mesh = undefined;
+    this.resaltadoMesh = undefined;
+    this.materialResaltado = undefined;
     this.terrenoMesh = undefined;
     this.sombraTerrenoMesh = undefined;
     this.rellenosMesh = undefined;
@@ -415,6 +437,7 @@ export class CapaManzanas3D implements CustomLayerInterface {
 
   private limpiarGeometria(): void {
     if (!this.mesh) return;
+    this.setResaltado(null);
     if (this.geometria) {
       this.geometria.dispose();
       this.geometria = undefined;
@@ -422,6 +445,26 @@ export class CapaManzanas3D implements CustomLayerInterface {
     this.cajas = undefined;
     this.versionSombra++;
     this.mesh.geometry = new THREE.BufferGeometry();
+  }
+
+  setResaltado(indice: number | null): void {
+    const mesh = this.resaltadoMesh;
+    if (!mesh) return;
+    if (indice === null || !this.cajas || indice < 0 || indice * 6 + 5 >= this.cajas.length) {
+      mesh.visible = false;
+      this.map?.triggerRepaint();
+      return;
+    }
+    const i = indice * 6;
+    const c = this.cajas;
+    mesh.position.set((c[i] + c[i + 3]) / 2, (c[i + 1] + c[i + 4]) / 2, (c[i + 2] + c[i + 5]) / 2);
+    mesh.scale.set(
+      Math.max(0.05, c[i + 3] - c[i]),
+      Math.max(0.05, c[i + 4] - c[i + 1]),
+      Math.max(0.05, c[i + 5] - c[i + 2]),
+    );
+    mesh.visible = true;
+    this.map?.triggerRepaint();
   }
 
   private limpiarTerreno(): void {
@@ -503,8 +546,9 @@ export class CapaManzanas3D implements CustomLayerInterface {
     return !!this.mesh && !!this.geometria && this.mesh.visible;
   }
 
-  intersectar(px: number, py: number, ancho: number, alto: number): boolean {
-    if (!this.mesh || !this.tieneMalla() || ancho <= 0 || alto <= 0) return false;
+  seleccionar(px: number, py: number, ancho: number, alto: number): number | null {
+    if (!this.mesh || !this.tieneMalla() || ancho <= 0 || alto <= 0) return null;
+    if (!this.cajas || this.cajas.length === 0) return null;
     const ndcX = (px / ancho) * 2 - 1;
     const ndcY = -(py / alto) * 2 + 1;
     const p0 = new THREE.Vector3(ndcX, ndcY, -1).unproject(this.camera);
@@ -513,34 +557,35 @@ export class CapaManzanas3D implements CustomLayerInterface {
     raycaster.ray.origin.copy(p0);
     raycaster.ray.direction.copy(p1).sub(p0).normalize();
     this.mesh.updateMatrixWorld(true);
-    if (this.cajas && this.cajas.length > 0) {
-      const inversa = new THREE.Matrix4().copy(this.mesh.matrixWorld).invert();
-      const origen = raycaster.ray.origin.clone().applyMatrix4(inversa);
-      const direccion = raycaster.ray.direction.clone().transformDirection(inversa);
-      const cs = this.cajas;
-      for (let i = 0; i + 5 < cs.length; i += 6) {
-        if (
-          rayoIntersecaCaja(
-            origen.x,
-            origen.y,
-            origen.z,
-            direccion.x,
-            direccion.y,
-            direccion.z,
-            cs[i],
-            cs[i + 1],
-            cs[i + 2],
-            cs[i + 3],
-            cs[i + 4],
-            cs[i + 5],
-          )
-        ) {
-          return true;
-        }
+    const inversa = new THREE.Matrix4().copy(this.mesh.matrixWorld).invert();
+    const origen = raycaster.ray.origin.clone().applyMatrix4(inversa);
+    const direccion = raycaster.ray.direction.clone().transformDirection(inversa);
+    const cs = this.cajas;
+    for (let i = 0; i + 5 < cs.length; i += 6) {
+      if (
+        rayoIntersecaCaja(
+          origen.x,
+          origen.y,
+          origen.z,
+          direccion.x,
+          direccion.y,
+          direccion.z,
+          cs[i],
+          cs[i + 1],
+          cs[i + 2],
+          cs[i + 3],
+          cs[i + 4],
+          cs[i + 5],
+        )
+      ) {
+        return i / 6;
       }
-      return false;
     }
-    return raycaster.intersectObject(this.mesh, false).length > 0;
+    return null;
+  }
+
+  intersectar(px: number, py: number, ancho: number, alto: number): boolean {
+    return this.seleccionar(px, py, ancho, alto) !== null;
   }
 }
 

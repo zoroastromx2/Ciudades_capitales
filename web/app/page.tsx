@@ -1,15 +1,19 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import Mapa3D from "@/components/Mapa3D";
+import FichaEdificio from "@/components/FichaEdificio";
+import Mapa3D, { type EnfoqueMapa } from "@/components/Mapa3D";
 import PanelCortes from "@/components/PanelCortes";
+import type { EntradaBusqueda } from "@/lib/busqueda";
 import {
+  cargarBusqueda,
   cargarCiudades,
   cargarCorte,
   cargarHillshade,
   cargarMeta,
   cargarTerreno,
 } from "@/lib/datos";
+import type { InfoEdificio } from "@/lib/edificios";
 import { EXAGERACION_DEFECTO, limitarExageracion } from "@/lib/mercator";
 import { FACTOR_RELIEVE_DEFECTO, limitarFactorRelieve } from "@/lib/terreno";
 import type {
@@ -46,8 +50,12 @@ export default function Home() {
   const [capasVisibles, setCapasVisibles] = useState<Set<string>>(() => new Set());
   const [resetKey, setResetKey] = useState(0);
   const [seleccion, setSeleccion] = useState<string | null>(null);
+  const [busqueda, setBusqueda] = useState<EntradaBusqueda[]>([]);
+  const [enfoque, setEnfoque] = useState<EnfoqueMapa | null>(null);
+  const [edificioSeleccionado, setEdificioSeleccionado] = useState<InfoEdificio | null>(null);
 
   const cacheRef = useRef(new Map<string, FeatureCollection>());
+  const enfoqueSeqRef = useRef(0);
   const enVueloRef = useRef(new Map<string, Promise<FeatureCollection>>());
   const abortoCiudadRef = useRef<AbortController | null>(null);
   const abortoCorteRef = useRef<AbortController | null>(null);
@@ -80,11 +88,14 @@ export default function Home() {
     setAviso(null);
     setErrorRelieve(null);
     setSeleccion(null);
+    setEdificioSeleccionado(null);
+    setEnfoque(null);
     try {
-      const [m, h, t] = await Promise.all([
+      const [m, h, t, b] = await Promise.all([
         cargarMeta(id, controller.signal),
         cargarHillshade(id, controller.signal),
         cargarTerreno(id, controller.signal),
+        cargarBusqueda(id, controller.signal),
       ]);
       if (token !== ciudadTokenRef.current) return false;
       const primero = m.cortes[0];
@@ -96,6 +107,7 @@ export default function Home() {
       setMeta(m);
       setRelieve(h);
       setTerreno(t);
+      setBusqueda(b);
       setCapasVisibles(
         new Set(primero.capas.filter((c) => c.activo).map((c) => c.layer)),
       );
@@ -178,6 +190,8 @@ export default function Home() {
     const token = ++tokenRef.current;
     setIndiceSlider(indice);
     setCargando(true);
+    setEdificioSeleccionado(null);
+    setEnfoque(null);
     try {
       let fc = cacheRef.current.get(objetivo.corte);
       if (!fc) {
@@ -247,6 +261,33 @@ export default function Home() {
       : `SIHCA · ${meta.ciudad}`;
   }, [meta, idx]);
 
+  const seleccionarBusqueda = useCallback(
+    async (entrada: EntradaBusqueda) => {
+      if (!meta) return;
+      const destino = meta.cortes.findIndex((c) => c.corte === entrada[1]);
+      if (destino < 0) return;
+      setReproduciendo(false);
+      if (destino !== corteActualRef.current) {
+        const ok = await irACorte(destino, meta);
+        if (!ok) return;
+      }
+      if (ciudadActualRef.current !== meta.localidad) return;
+      setCapasVisibles((prev) => {
+        if (prev.has(entrada[3])) return prev;
+        const siguiente = new Set(prev);
+        siguiente.add(entrada[3]);
+        return siguiente;
+      });
+      setSeleccion(null);
+      setEdificioSeleccionado(null);
+      enfoqueSeqRef.current += 1;
+      setEnfoque({ lon: entrada[4], lat: entrada[5], nonce: enfoqueSeqRef.current });
+    },
+    [irACorte, meta],
+  );
+
+  const cerrarFicha = useCallback(() => setEdificioSeleccionado(null), []);
+
   if (!meta) {
     return (
       <main className="pantalla-carga">
@@ -280,6 +321,8 @@ export default function Home() {
         hayRelieve={!!relieve && !!terreno}
         mostrarMapaBase={mostrarMapaBase}
         capasVisibles={capasVisibles}
+        busqueda={busqueda}
+        onSeleccionarBusqueda={seleccionarBusqueda}
         onAlternarCapa={(layer) => {
           setCapasVisibles((prev) => {
             const siguiente = new Set(prev);
@@ -334,6 +377,8 @@ export default function Home() {
           exageracion={exageracion}
           factorRelieve={factorRelieve}
           resetKey={resetKey}
+          enfoque={enfoque}
+          edificioSeleccionado={edificioSeleccionado?.indice ?? null}
           onFalloMapaBase={() => {
             setMostrarMapaBase(false);
             setAviso("No se pudo cargar el mapa base; se muestra el relieve local.");
@@ -342,7 +387,17 @@ export default function Home() {
           onFalloRelieve={() => setErrorRelieve("No se pudo cargar la imagen de relieve.")}
           onCargarRelieve={() => setErrorRelieve(null)}
           onSeleccion={setSeleccion}
+          onSeleccionarEdificio={setEdificioSeleccionado}
         />
+        {edificioSeleccionado ? (
+          <FichaEdificio
+            info={edificioSeleccionado}
+            ciudad={meta.ciudad}
+            anio={corteMeta.anio}
+            exageracion={exageracion}
+            onCerrar={cerrarFicha}
+          />
+        ) : null}
         {seleccion ? (
           <div id="seleccion" className="seleccion" role="status">
             {seleccion}

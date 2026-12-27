@@ -1,8 +1,8 @@
 # SIHCA — Manzanas 3D de ciudades capitales
 
-Sitio web estático (Next.js + React + TypeScript + MapLibre GL JS + Three.js) que muestra los cortes históricos de Aguascalientes (9 cortes, 1575–1993), Baja California / Mexicali (6 cortes, 1902–1993), Baja California Sur / La Paz (8 cortes, 1886–1993), Campeche (7 cortes, 1658–1993) y Coahuila / Saltillo (8 cortes, 1835–1993), con un menú para cambiar de ciudad. Cada corte dibuja las manzanas (`layer 012`) como **edificios simulados proceduralmente** con estilos y alturas crecientes por época, fachadas con ventanas procedurales, sombras solares, bruma suave y exageración 0–0.5× (inicio 0.10×), las demás capas históricas con panel conmutable y etiquetas, terreno 3D de montañas derivado del DEM Copernicus GLO-30 (malla 257×257) con exageración del relieve ajustable en 5 niveles (0×–2×) y mapa base OSM opcional. Los edificios simulados son ilustrativos: no representan construcciones históricas reales. Cuando el relieve está activo, las capas vectoriales, etiquetas y edificios siguen el contorno de altura del terreno. Se publica en GitHub Pages: https://zoroastromx2.github.io/Ciudades_capitales/
+Sitio web estático (Next.js + React + TypeScript + MapLibre GL JS + Three.js) que muestra los cortes históricos de Aguascalientes (9 cortes, 1575–1993), Baja California / Mexicali (6 cortes, 1902–1993), Baja California Sur / La Paz (8 cortes, 1886–1993), Campeche (7 cortes, 1658–1993) y Coahuila / Saltillo (8 cortes, 1835–1993), con un menú para cambiar de ciudad. Cada corte dibuja las manzanas (`layer 012`) como **edificios simulados proceduralmente** con estilos y alturas crecientes por época, fachadas con ventanas procedurales, sombras solares, bruma suave y exageración 0–0.5× (inicio 0.10×), las demás capas históricas con panel conmutable y etiquetas, terreno 3D de montañas derivado del DEM Copernicus GLO-30 (malla 257×257) con exageración del relieve ajustable en 5 niveles (0×–2×) y mapa base OSM opcional. Incluye buscador de etiquetas históricas de la ciudad activa, ficha flotante al hacer clic en un edificio simulado, diálogo de fuentes y créditos y un manifest PWA instalable (sin service worker ni modo offline). Los edificios simulados son ilustrativos: no representan construcciones históricas reales. Cuando el relieve está activo, las capas vectoriales, etiquetas y edificios siguen el contorno de altura del terreno. Se publica en GitHub Pages: https://zoroastromx2.github.io/Ciudades_capitales/
 
-Las especificaciones están en [`SPEC-manzanas-3d.md`](SPEC-manzanas-3d.md), el delta V3 en [`SPEC-exageracion-hillshade.md`](SPEC-exageracion-hillshade.md), el delta V4 en [`SPEC-capas-drapeadas.md`](SPEC-capas-drapeadas.md), el delta V5 de ciudades en [`SPEC-ciudades.md`](SPEC-ciudades.md), el delta V6 de edificios simulados y relieve en [`SPEC-edificios-3d.md`](SPEC-edificios-3d.md) y el delta V6.2 de ideas de Tiltshift en [`SPEC-tiltshift-ideas.md`](SPEC-tiltshift-ideas.md); el comportamiento histórico de la V1 en Leaflet se conserva como referencia en [`SPEC.md`](SPEC.md).
+Las especificaciones están en [`SPEC-manzanas-3d.md`](SPEC-manzanas-3d.md), el delta V3 en [`SPEC-exageracion-hillshade.md`](SPEC-exageracion-hillshade.md), el delta V4 en [`SPEC-capas-drapeadas.md`](SPEC-capas-drapeadas.md), el delta V5 de ciudades en [`SPEC-ciudades.md`](SPEC-ciudades.md), el delta V6 de edificios simulados y relieve en [`SPEC-edificios-3d.md`](SPEC-edificios-3d.md), el delta V6.2 de ideas de Tiltshift en [`SPEC-tiltshift-ideas.md`](SPEC-tiltshift-ideas.md) y el delta V7 de búsqueda, ficha, fuentes y PWA en [`SPEC-radar-normativo.md`](SPEC-radar-normativo.md); el comportamiento histórico de la V1 en Leaflet se conserva como referencia en [`SPEC.md`](SPEC.md).
 
 Créditos: las sombras estabilizadas y las fachadas procedurales adaptan ideas de [Tiltshift](https://github.com/tiltshift-maps/tiltshift) (MIT); el aviso completo está en [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
 
@@ -75,20 +75,23 @@ Cada push a `main` ejecuta `.github/workflows/pages.yml`: instala `web`, corre b
 ## Estructura
 
 ```text
-scripts/build_data.py        parquet -> web/public/data/<LOCALIDAD>/{meta.json,cortes/NN.json}
+scripts/build_data.py        parquet -> web/public/data/<LOCALIDAD>/{meta.json,buscar.json,cortes/NN.json}
 scripts/build_context.py     Copernicus DEM GLO-30 -> web/public/data/<LOCALIDAD>/hillshade*.webp/.json y terreno.json
 scripts/build_ciudades.py    índice web/public/data/ciudades.json para el menú de ciudades
 web/                         app Next.js (App Router, export estático)
-  app/, components/, lib/    UI, mapa MapLibre + capa Three.js (terreno, edificios simulados, capas vectoriales), etiquetas, lógica pura
+  app/, components/, lib/    UI, mapa MapLibre + capa Three.js (terreno, edificios simulados, capas vectoriales), búsqueda, ficha, fuentes y lógica pura
+  app/manifest.ts            manifest PWA (iconos en public/iconos y app/icon.png)
   public/data/               datos generados incluidos en el repo (ciudades.json y una carpeta por localidad)
   scripts/copiar-worker.mjs  copia el worker de MapLibre a public/ (postinstall)
-tests/test_data.py           integridad y fidelidad de datos generados
-tests/test_browser.py        prueba de humo en Chrome headless (CDP)
+tests/test_data.py           integridad y fidelidad de datos generados (incluye buscar.json)
+tests/test_browser.py        prueba de humo en Chrome headless (CDP), incluida búsqueda/ficha/fuentes/PWA
 SPEC-manzanas-3d.md          especificación V2 (manzanas 3D)
 SPEC-exageracion-hillshade.md delta V3 (exageración 3D, relieve y terreno)
 SPEC-capas-drapeadas.md      delta V4 (capas vectoriales, etiquetas y drapeado)
 SPEC-ciudades.md             delta V5 (menú de ciudades y datos por localidad)
 SPEC-edificios-3d.md         delta V6 (edificios simulados por época y relieve 257×257)
+SPEC-tiltshift-ideas.md      delta V6.2 (sombras estabilizadas y fachadas procedurales)
+SPEC-radar-normativo.md      delta V7 (buscador histórico, ficha flotante, fuentes y PWA)
 SPEC.md                      especificación histórica V1
 requirements.txt             dependencias Python fijadas
 ```

@@ -13,7 +13,11 @@ import {
   type CajaEtiqueta,
   type EtiquetaDato,
 } from "@/lib/etiquetas";
-import { construirEdificiosSimulados } from "@/lib/edificios";
+import {
+  construirEdificiosSimulados,
+  type DatosEdificios,
+  type InfoEdificio,
+} from "@/lib/edificios";
 import { construirTerreno, muestrearElevacion } from "@/lib/terreno";
 import type {
   CapaMeta,
@@ -22,6 +26,12 @@ import type {
   Meta,
   TerrenoDem,
 } from "@/lib/tipos";
+
+export interface EnfoqueMapa {
+  lon: number;
+  lat: number;
+  nonce: number;
+}
 
 interface Props {
   meta: Meta;
@@ -36,11 +46,14 @@ interface Props {
   exageracion: number;
   factorRelieve: number;
   resetKey: number;
+  enfoque: EnfoqueMapa | null;
+  edificioSeleccionado: number | null;
   onFalloMapaBase: () => void;
   onFalloWebGL: (mensaje: string) => void;
   onFalloRelieve: () => void;
   onCargarRelieve: () => void;
   onSeleccion: (texto: string | null) => void;
+  onSeleccionarEdificio: (info: InfoEdificio | null) => void;
 }
 
 interface EtiquetaDom {
@@ -64,11 +77,14 @@ export default function Mapa3D({
   exageracion,
   factorRelieve,
   resetKey,
+  enfoque,
+  edificioSeleccionado,
   onFalloMapaBase,
   onFalloWebGL,
   onFalloRelieve,
   onCargarRelieve,
   onSeleccion,
+  onSeleccionarEdificio,
 }: Props) {
   const contenedorRef = useRef<HTMLDivElement | null>(null);
   const etiquetasContenedorRef = useRef<HTMLDivElement | null>(null);
@@ -84,6 +100,8 @@ export default function Mapa3D({
   const onFalloRelieveRef = useRef(onFalloRelieve);
   const onCargarRelieveRef = useRef(onCargarRelieve);
   const onSeleccionRef = useRef(onSeleccion);
+  const onSeleccionarEdificioRef = useRef(onSeleccionarEdificio);
+  const datosEdificiosRef = useRef<DatosEdificios | null>(null);
   const ultimoHoverRef = useRef(0);
   const etiquetasRef = useRef<EtiquetaDom[]>([]);
   const colisionPendienteRef = useRef(false);
@@ -111,6 +129,9 @@ export default function Mapa3D({
   useEffect(() => {
     onSeleccionRef.current = onSeleccion;
   }, [onSeleccion]);
+  useEffect(() => {
+    onSeleccionarEdificioRef.current = onSeleccionarEdificio;
+  }, [onSeleccionarEdificio]);
 
   const actualizarEtiquetas = useCallback((info: InfoCuadroEtiquetas) => {
     const lista = etiquetasRef.current;
@@ -297,13 +318,16 @@ export default function Mapa3D({
     map.on("click", (e) => {
       const capa = capaRef.current;
       if (!capa) return;
-      const golpe = capa.intersectar(
+      const indice = capa.seleccionar(
         e.point.x,
         e.point.y,
         map.getContainer().clientWidth,
         map.getContainer().clientHeight,
       );
-      onSeleccionRef.current(golpe ? `Manzana · ${anioRef.current}` : null);
+      onSeleccionRef.current(null);
+      onSeleccionarEdificioRef.current(
+        indice === null ? null : (datosEdificiosRef.current?.edificios[indice] ?? null),
+      );
     });
 
     map.on("mousemove", (e) => {
@@ -409,7 +433,9 @@ export default function Mapa3D({
     const contenedor = contenedorRef.current;
     if (!listoRef.current || !capa) return;
     if (!datos || !mostrarManzanas) {
+      datosEdificiosRef.current = null;
       capa.setDatos(null);
+      onSeleccionarEdificioRef.current(null);
       if (contenedor) contenedor.dataset.edificios = "0";
       return;
     }
@@ -430,7 +456,9 @@ export default function Mapa3D({
         { origen, exageracion, anio, elevacionBase },
         `${meta.localidad}:${anio}`,
       );
+      datosEdificiosRef.current = edificios;
       capa.setDatos(edificios);
+      onSeleccionarEdificioRef.current(null);
       if (contenedorRef.current) {
         contenedorRef.current.dataset.edificios = String(edificios.cantidadEdificios);
       }
@@ -438,6 +466,26 @@ export default function Mapa3D({
     return () => window.clearTimeout(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [datos, exageracion, factorRelieve, mostrarMapaBase, relieve, terreno, listo, mostrarManzanas, anio, meta.localidad]);
+
+  useEffect(() => {
+    if (!listoRef.current) return;
+    capaRef.current?.setResaltado(edificioSeleccionado);
+  }, [edificioSeleccionado, listo]);
+
+  useEffect(() => {
+    if (!listoRef.current || !enfoque) return;
+    const map = mapRef.current;
+    if (!map) return;
+    map.flyTo({
+      center: [enfoque.lon, enfoque.lat],
+      zoom: Math.max(map.getZoom(), 16.2),
+      duration: 800,
+      essential: true,
+    });
+    if (contenedorRef.current) {
+      contenedorRef.current.dataset.enfoque = `${enfoque.lon.toFixed(6)},${enfoque.lat.toFixed(6)}`;
+    }
+  }, [enfoque, listo]);
 
   useEffect(() => {
     const capa = capaRef.current;

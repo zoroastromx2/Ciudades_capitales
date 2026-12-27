@@ -294,6 +294,41 @@ describe("edificios simulados", () => {
     expect(sinDatos.escalaMercator).toBeGreaterThan(0);
   });
 
+  it("expone metadatos ilustrativos por edificio coherentes con sus cajas", () => {
+    const features = [
+      cuadrado(0.001, 0.001, "012", 0, 0, 1),
+      cuadrado(0.001, 0.001, "012", 0.002, 0, 2),
+    ];
+    const datos = construirEdificiosSimulados(features, opciones(1993, 0.5), "ficha");
+    expect(datos.edificios).toHaveLength(datos.cantidadEdificios);
+    expect(datos.cajas.length).toBe(datos.cantidadEdificios * 6);
+    const estilo = ESTILOS_EPOCA.contemporaneo;
+    datos.edificios.forEach((info, i) => {
+      expect(info.indice).toBe(i);
+      expect(info.epoca).toBe("contemporaneo");
+      expect(info.pisos).toBeGreaterThanOrEqual(estilo.minPisos);
+      expect(info.pisos).toBeLessThanOrEqual(estilo.maxPisos);
+      expect(info.alturaParedes).toBeCloseTo(info.pisos * datos.alturaPiso, 5);
+      expect(info.alturaVisual).toBeGreaterThanOrEqual(info.alturaParedes);
+      if (info.techoDosAguas) {
+        expect(info.alturaVisual).toBeGreaterThan(info.alturaParedes);
+      }
+      expect(info.areaHuellaM2).toBeGreaterThan(0);
+      expect(Number.isFinite(info.semilla)).toBe(true);
+      expect(datos.cajas[i * 6 + 5] - datos.cajas[i * 6 + 2]).toBeCloseTo(info.alturaVisual, 4);
+    });
+
+    const plano = construirEdificiosSimulados(features, opciones(1993, 0), "ficha");
+    expect(plano.edificios).toHaveLength(plano.cantidadEdificios);
+    for (const info of plano.edificios) {
+      expect(info.pisos).toBeGreaterThanOrEqual(estilo.minPisos);
+      expect(info.alturaParedes).toBe(0);
+      expect(info.alturaVisual).toBe(0);
+      expect(info.techoDosAguas).toBe(false);
+      expect(info.areaHuellaM2).toBeGreaterThan(0);
+    }
+  });
+
   it("limita la cantidad de edificios por manzana", () => {
     const features = Array.from({ length: 40 }, (_, i) =>
       cuadrado(0.002, 0.002, "012", (i % 8) * 0.0025, Math.floor(i / 8) * 0.0025, i + 1),

@@ -79,12 +79,24 @@ export interface OpcionesEdificios {
   elevacionBase?: (lon: number, lat: number) => number;
 }
 
+export interface InfoEdificio {
+  indice: number;
+  epoca: EpocaEdificios;
+  pisos: number;
+  alturaParedes: number;
+  alturaVisual: number;
+  areaHuellaM2: number;
+  techoDosAguas: boolean;
+  semilla: number;
+}
+
 export interface DatosEdificios {
   positions: Float32Array;
   normals: Float32Array;
   colors: Float32Array;
   fachadas: Float32Array;
   cajas: Float32Array;
+  edificios: InfoEdificio[];
   cantidadManzanas: number;
   cantidadEdificios: number;
   cantidadTriangulos: number;
@@ -578,6 +590,7 @@ export function construirEdificiosSimulados(
   const colors: number[] = [];
   const fachadas: number[] = [];
   const cajas: number[] = [];
+  const edificios: InfoEdificio[] = [];
   let cantidadManzanas = 0;
   let cantidadEdificios = 0;
   let alturaMin = Infinity;
@@ -634,16 +647,13 @@ export function construirEdificiosSimulados(
           ? Math.min(2.4, Math.max(1, Math.min(anchoLote, fondoLote) * 0.18)) * factor
           : 0;
         const alturaTotal = alturaParedes + alturaTecho;
+        const semillaEdificio = azar(hashBase, 500 + indiceLote * 19);
         const zFondo =
           alturaParedes > 0 && opciones.elevacionBase
             ? base - PROFUNDIDAD_CIMENTACION_M * Math.min(1, factor)
             : base;
         if (alturaParedes > 0) {
-          const fachadaPared: Punto3 = [
-            azar(hashBase, 500 + indiceLote * 19),
-            base,
-            alturaParedes,
-          ];
+          const fachadaPared: Punto3 = [semillaEdificio, base, alturaParedes];
           agregarParedes(
             positions,
             normals,
@@ -692,6 +702,16 @@ export function construirEdificiosSimulados(
           if (y > maxY) maxY = y;
         }
         cajas.push(minX, minY, zFondo, maxX, maxY, base + alturaTotal);
+        edificios.push({
+          indice: cantidadEdificios,
+          epoca,
+          pisos,
+          alturaParedes,
+          alturaVisual: alturaTotal,
+          areaHuellaM2: dobleAreaLote / 2,
+          techoDosAguas: usarDosAguas,
+          semilla: semillaEdificio,
+        });
         cantidadEdificios++;
         if (alturaTotal < alturaMin) alturaMin = alturaTotal;
         if (alturaTotal > alturaMax) alturaMax = alturaTotal;
@@ -706,6 +726,7 @@ export function construirEdificiosSimulados(
     colors: new Float32Array(colors),
     fachadas: new Float32Array(fachadas),
     cajas: new Float32Array(cajas),
+    edificios,
     cantidadManzanas,
     cantidadEdificios,
     cantidadTriangulos: positions.length / 9,

@@ -1,6 +1,9 @@
 "use client";
 
 import { useId } from "react";
+import BuscadorHistorico from "@/components/BuscadorHistorico";
+import DialogoFuentes from "@/components/DialogoFuentes";
+import type { EntradaBusqueda } from "@/lib/busqueda";
 import type { CiudadResumen, CorteMeta, Meta } from "@/lib/tipos";
 import { colorMuestraCapa } from "@/lib/capas";
 import { EXAGERACION_MAX, EXAGERACION_MIN } from "@/lib/mercator";
@@ -22,6 +25,8 @@ interface Props {
   hayRelieve: boolean;
   mostrarMapaBase: boolean;
   capasVisibles: ReadonlySet<string>;
+  busqueda: readonly EntradaBusqueda[];
+  onSeleccionarBusqueda: (entrada: EntradaBusqueda) => void;
   onAlternarCapa: (layer: string) => void;
   onCambiarCorte: (idx: number) => void;
   onPlay: () => void;
@@ -53,6 +58,8 @@ export default function PanelCortes({
   hayRelieve,
   mostrarMapaBase,
   capasVisibles,
+  busqueda,
+  onSeleccionarBusqueda,
   onAlternarCapa,
   onCambiarCorte,
   onPlay,
@@ -94,6 +101,13 @@ export default function PanelCortes({
         </h1>
         <p className="subtitulo">Crecimiento urbano · {rango}</p>
       </header>
+
+      <BuscadorHistorico
+        key={meta.localidad}
+        entradas={busqueda}
+        capas={meta.capas}
+        onSeleccionar={onSeleccionarBusqueda}
+      />
 
       <section className="tiempo" aria-label="Línea de tiempo">
         <div className="anio-fila">
@@ -281,7 +295,10 @@ export default function PanelCortes({
       </section>
 
       <footer className="pie">
-        Histórico: SIHCA · Edificios: simulación ilustrativa · Relieve: Copernicus GLO-30 · Mapa base: © OpenStreetMap contributors
+        <span>
+          Histórico: SIHCA · Edificios: simulación ilustrativa · Relieve: Copernicus GLO-30 · Mapa base: © OpenStreetMap contributors
+        </span>
+        <DialogoFuentes />
       </footer>
     </aside>
   );

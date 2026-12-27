@@ -156,8 +156,11 @@ class SesionNavegador:
                 pass
         self.ws.settimeout(10)
 
-    def eval(self, expr):
-        r = self.send("Runtime.evaluate", {"expression": expr, "returnByValue": True})
+    def eval(self, expr, await_promise=False):
+        params = {"expression": expr, "returnByValue": True}
+        if await_promise:
+            params["awaitPromise"] = True
+        r = self.send("Runtime.evaluate", params)
         if "exceptionDetails" in r:
             raise AssertionError(f"Error JS: {r['exceptionDetails'].get('text')}")
         return r.get("result", {}).get("value")
@@ -200,6 +203,20 @@ class SesionNavegador:
                 parametros.pop("button")
                 parametros.pop("clickCount")
             self.send("Input.dispatchMouseEvent", parametros)
+
+    def pulsar_tecla(self, key):
+        virtuales = {"Escape": 27, "Enter": 13, "ArrowDown": 40, "ArrowUp": 38}
+        for tipo in ("keyDown", "keyUp"):
+            self.send(
+                "Input.dispatchKeyEvent",
+                {
+                    "type": tipo,
+                    "key": key,
+                    "code": key,
+                    "windowsVirtualKeyCode": virtuales.get(key, 0),
+                    "nativeVirtualKeyCode": virtuales.get(key, 0),
+                },
+            )
 
     def errores_js(self):
         salida = []
@@ -299,13 +316,27 @@ class TestNavegador(unittest.TestCase):
             "return [r.left, r.top, r.width, r.height]; })()"
         )
         encontrado = False
+        puntoEdificio = None
         for fx, fy in ((0.5, 0.5), (0.45, 0.45), (0.55, 0.55), (0.4, 0.55), (0.6, 0.45)):
-            s.click_en(mapaRect[0] + mapaRect[2] * fx, mapaRect[1] + mapaRect[3] * fy)
+            x = mapaRect[0] + mapaRect[2] * fx
+            y = mapaRect[1] + mapaRect[3] * fy
+            s.click_en(x, y)
             s.pump(0.15)
-            if s.eval("document.getElementById('seleccion')?.textContent.includes('Manzana') || false"):
+            if s.eval("!!document.getElementById('ficha-edificio')"):
                 encontrado = True
+                puntoEdificio = (x, y)
                 break
-        self.assertTrue(encontrado, "el click sobre un edificio debe seleccionar Manzana")
+        self.assertTrue(encontrado, "el click sobre un edificio debe abrir su ficha")
+        fichaTexto = s.eval("document.getElementById('ficha-edificio').textContent")
+        self.assertIn("Edificio simulado", fichaTexto)
+        self.assertIn("Altura visual", fichaTexto)
+        self.assertIn("Datos ilustrativos", fichaTexto)
+        s.pulsar_tecla("Escape")
+        s.esperar("!document.getElementById('ficha-edificio')")
+        s.click_en(*puntoEdificio)
+        s.esperar("!!document.getElementById('ficha-edificio')")
+        s.click_en(mapaRect[0] + 4, mapaRect[1] + mapaRect[3] * 0.75)
+        s.esperar("!document.getElementById('ficha-edificio')")
 
         # Panel de capas: solo Manzana activa por defecto; activar capas dibuja vectores y etiquetas
         self.assertEqual(s.eval("document.querySelectorAll('#capas input[type=checkbox]').length"), 55)
@@ -423,6 +454,136 @@ class TestNavegador(unittest.TestCase):
         )
         s.send("Emulation.clearDeviceMetricsOverride")
 
+        self.assertEqual(s.errores_js(), [])
+
+    def test_busqueda_historica_ficha_movil_y_fuentes(self):
+        s = self.sesion
+        s.esperar("document.getElementById('titulo-corte')?.textContent === 'Villa de la Asunción'", timeout=12)
+
+        manifiesto = s.eval(
+            """(async () => {
+              const link = document.querySelector('link[rel="manifest"]');
+              if (!link) return null;
+              const r = await fetch(link.href);
+              const j = await r.json();
+              const icono = await fetch(new URL(j.icons[0].src, link.href));
+              return {
+                href: link.href,
+                status: r.status,
+                name: j.name,
+                display: j.display,
+                start: new URL(j.start_url, link.href).href,
+                iconos: j.icons.length,
+                iconStatus: icono.status,
+                iconType: icono.headers.get("content-type"),
+              };
+            })()""",
+            await_promise=True,
+        )
+        self.assertIsNotNone(manifiesto, "falta <link rel=manifest>")
+        self.assertEqual(manifiesto["status"], 200)
+        self.assertIn("manifest.webmanifest", manifiesto["href"])
+        self.assertIn("SIHCA", manifiesto["name"])
+        self.assertEqual(manifiesto["display"], "standalone")
+        self.assertEqual(manifiesto["start"], self.servidor.url)
+        self.assertGreaterEqual(manifiesto["iconos"], 3)
+        self.assertEqual(manifiesto["iconStatus"], 200)
+        self.assertIn("image/png", manifiesto["iconType"])
+
+        s.eval("document.getElementById('btn-fuentes').click()")
+        s.esperar("document.querySelector('.dialogo-fuentes')?.open === true")
+        textoFuentes = s.eval("document.querySelector('.dialogo-fuentes').textContent")
+        self.assertIn("Copernicus", textoFuentes)
+        self.assertIn("Tiltshift", textoFuentes)
+        self.assertIn("simulación", textoFuentes.lower())
+        s.pulsar_tecla("Escape")
+        s.esperar("document.querySelector('.dialogo-fuentes')?.open === false")
+
+        s.cambiar_valor("#buscador-historico", "zzzzzz")
+        s.esperar("document.querySelector('.buscador-vacio')?.textContent.includes('Sin resultados')")
+        s.cambiar_valor("#buscador-historico", "barrio del encino")
+        s.esperar("document.querySelectorAll('.buscador-resultado').length > 0")
+        resultados = s.eval(
+            "[...document.querySelectorAll('.buscador-resultado')].map(e => e.textContent)"
+        )
+        self.assertTrue(any("BARRIO DEL ENCINO" in r and "1993" in r for r in resultados))
+        s.eval(
+            "[...document.querySelectorAll('.buscador-resultado')]"
+            ".find(e => e.textContent.includes('1993')).click()"
+        )
+        s.esperar("document.getElementById('anio').textContent === '1993'", timeout=12)
+        self.assertEqual(s.eval("document.getElementById('buscador-historico').value"), "")
+        s.esperar("document.getElementById('capa-503').checked")
+        s.esperar(
+            "document.getElementById('mapa').dataset.enfoque?.startsWith('-102.29')",
+            timeout=8,
+        )
+        s.esperar(
+            "[...document.querySelectorAll('#etiquetas-mapa .etiqueta-mapa')]"
+            ".some(e => e.textContent.includes('BARRIO DEL ENCINO') "
+            "&& e.style.display !== 'none' && e.style.visibility !== 'hidden')",
+            timeout=8,
+        )
+        s.esperar("Number(document.getElementById('mapa').dataset.edificios) > 0", timeout=10)
+
+        mapaRect = s.eval(
+            "(() => { const r = document.getElementById('mapa').getBoundingClientRect(); "
+            "return [r.left, r.top, r.width, r.height]; })()"
+        )
+        abierta = False
+        for fx, fy in ((0.5, 0.5), (0.48, 0.52), (0.52, 0.48), (0.45, 0.55), (0.55, 0.45)):
+            s.click_en(mapaRect[0] + mapaRect[2] * fx, mapaRect[1] + mapaRect[3] * fy)
+            s.pump(0.15)
+            if s.eval("!!document.getElementById('ficha-edificio')"):
+                abierta = True
+                break
+        self.assertTrue(abierta, "el clic en un edificio debe abrir la ficha flotante")
+        fichaTexto = s.eval("document.getElementById('ficha-edificio').textContent")
+        self.assertIn("Edificio simulado", fichaTexto)
+        self.assertIn("Aguascalientes · 1993", fichaTexto)
+        self.assertIn("Altura visual", fichaTexto)
+        self.assertIn("Datos ilustrativos", fichaTexto)
+
+        s.send(
+            "Emulation.setDeviceMetricsOverride",
+            {"width": 390, "height": 844, "deviceScaleFactor": 1, "mobile": True},
+        )
+        s.pump(0.4)
+        geometria = s.eval(
+            """(() => {
+              const f = document.getElementById('ficha-edificio').getBoundingClientRect();
+              const n = document.querySelector('.maplibregl-ctrl-top-right')?.getBoundingClientRect();
+              return {
+                ficha: [f.left, f.top, f.right, f.bottom],
+                nav: n ? [n.left, n.top, n.right, n.bottom] : null,
+                vw: innerWidth,
+                vh: innerHeight,
+              };
+            })()"""
+        )
+        ficha, nav, vw, vh = geometria["ficha"], geometria["nav"], geometria["vw"], geometria["vh"]
+        self.assertGreaterEqual(ficha[0], 0)
+        self.assertGreaterEqual(ficha[1], 0)
+        self.assertLessEqual(ficha[2], vw + 0.5)
+        self.assertLessEqual(ficha[3], vh + 0.5)
+        if nav:
+            self.assertTrue(
+                ficha[2] <= nav[0]
+                or ficha[3] <= nav[1]
+                or ficha[0] >= nav[2]
+                or ficha[1] >= nav[3],
+                f"la ficha {ficha} tapa los controles {nav}",
+            )
+        s.send("Emulation.clearDeviceMetricsOverride")
+        s.pump(0.3)
+        s.pulsar_tecla("Escape")
+        s.esperar("!document.getElementById('ficha-edificio')")
+
+        s.cambiar_valor("#buscador-historico", "plaza")
+        s.esperar("document.querySelectorAll('.buscador-resultado').length > 0")
+        s.seleccionar("#selector-ciudad", "MEXICALI")
+        s.esperar("document.getElementById('anio').textContent === '1902'", timeout=15)
+        s.esperar("document.getElementById('buscador-historico').value === ''")
         self.assertEqual(s.errores_js(), [])
 
     def test_cambio_de_ciudad_a_baja_california(self):

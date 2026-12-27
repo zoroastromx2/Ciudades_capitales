@@ -76,6 +76,19 @@ def es_simbolo_polilinea(layer, n_vertices, minx, miny, maxx, maxy, cfg=None) ->
     return minx >= x0 and maxx <= x1 and miny >= y0 and maxy <= y1
 
 
+def normalizar_busqueda(texto: str) -> str:
+    return " ".join(str(texto or "").split())
+
+
+def prioridad_busqueda(layer: str, color, props: dict) -> float:
+    base = {"3": 30.0, "5": 25.0, "7": 15.0, "6": 15.0, "35": 10.0}.get(str(color), 12.0)
+    try:
+        altura = float(props.get("altura") or 0.0)
+    except (TypeError, ValueError):
+        altura = 0.0
+    return round(base + min(max(altura, 0.0), 50.0) * 0.1, 1)
+
+
 def construir_titulo(lineas: list[tuple[float, str]]) -> str:
     """Arma el nombre histórico de la ciudad desde los textos de título (capa 012)."""
     partes = []
@@ -344,6 +357,8 @@ def main() -> None:
         "cortes": [],
         "capas": [],
     }
+    busqueda: list[list] = []
+    vistos_busqueda: set[tuple[str, str, str]] = set()
     catalogo: dict[str, dict] = {}
     bounds_global = [0.0, 0.0, 0.0, 0.0]
     tiene_global = [False]
@@ -383,6 +398,35 @@ def main() -> None:
                 {"layer": r[2], "nombre": r[3], "color": str(r[4]), "activo": bool(r[5]), "tipo": r[6]}
                 for r in capas_rows
             ]
+            colores_capa = {c["layer"]: c["color"] for c in capas_json}
+            for f in features:
+                geom = f.get("geometry") or {}
+                if geom.get("type") != "Point":
+                    continue
+                coords = geom.get("coordinates")
+                if not isinstance(coords, list) or len(coords) < 2:
+                    continue
+                props = f.get("properties") or {}
+                texto = normalizar_busqueda(props.get("etiqueta", ""))
+                if not texto:
+                    continue
+                layer = str(props.get("layer", ""))
+                lon, lat = float(coords[0]), float(coords[1])
+                if not (-180.0 <= lon <= 180.0 and -90.0 <= lat <= 90.0):
+                    continue
+                clave = (texto.casefold(), layer, corte)
+                if clave in vistos_busqueda:
+                    continue
+                vistos_busqueda.add(clave)
+                busqueda.append([
+                    texto,
+                    corte,
+                    str(anio),
+                    layer,
+                    round(lon, 6),
+                    round(lat, 6),
+                    prioridad_busqueda(layer, colores_capa.get(layer), props),
+                ])
             for c in capas_json:
                 prev = catalogo.get(c["layer"])
                 if prev is None:
@@ -419,13 +463,17 @@ def main() -> None:
             json.dumps(meta, ensure_ascii=False, separators=(",", ":")) + "\n",
             encoding="utf-8",
         )
+        (tmp_dir / "buscar.json").write_text(
+            json.dumps(busqueda, ensure_ascii=False, separators=(",", ":")) + "\n",
+            encoding="utf-8",
+        )
 
         publicar_directorio(staging, out_dir)
     finally:
         if staging.exists():
             shutil.rmtree(staging, ignore_errors=True)
 
-    print(f"Total: {total_features} rasgos, {len(meta['cortes'])} cortes, bounds={meta['bounds']}")
+    print(f"Total: {total_features} rasgos, {len(meta['cortes'])} cortes, {len(busqueda)} entradas de búsqueda, bounds={meta['bounds']}")
 
 
 if __name__ == "__main__":

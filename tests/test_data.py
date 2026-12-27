@@ -114,19 +114,23 @@ class TestDatosGenerados(unittest.TestCase):
     def test_archivos_base(self):
         for rel in [
             "package.json", "package-lock.json", "next.config.ts", "tsconfig.json",
-            "app/page.tsx", "app/layout.tsx", "app/globals.css",
+            "app/page.tsx", "app/layout.tsx", "app/globals.css", "app/manifest.ts",
             "components/Mapa3D.tsx", "components/PanelCortes.tsx",
+            "components/BuscadorHistorico.tsx", "components/FichaEdificio.tsx",
+            "components/DialogoFuentes.tsx",
             "lib/capa3d.ts", "lib/capas.ts", "lib/capasVectoriales.ts", "lib/datos.ts",
-            "lib/edificios.ts", "lib/etiquetas.ts", "lib/fachadas.ts", "lib/mercator.ts",
-            "lib/sombra.ts", "lib/terreno.ts", "lib/tipos.ts",
-            "public/maplibre-gl-worker.js",
+            "lib/busqueda.ts", "lib/edificios.ts", "lib/etiquetas.ts", "lib/fachadas.ts",
+            "lib/mercator.ts", "lib/sombra.ts", "lib/terreno.ts", "lib/tipos.ts",
+            "public/maplibre-gl-worker.js", "public/iconos/icon-192.png",
+            "public/iconos/icon-512.png", "public/iconos/icon-maskable-512.png",
         ]:
             self.assertTrue((WEB / rel).is_file(), f"falta web/{rel}")
         self.assertTrue((ROOT / "THIRD_PARTY_NOTICES.md").is_file(), "falta THIRD_PARTY_NOTICES.md")
         self.assertTrue((DATA / "ciudades.json").is_file(), "falta web/public/data/ciudades.json")
         for localidad, cortes in CORTES_ESPERADOS.items():
             for rel in [
-                f"{localidad}/meta.json", f"{localidad}/cortes/{cortes[0]}.json",
+                f"{localidad}/meta.json", f"{localidad}/buscar.json",
+                f"{localidad}/cortes/{cortes[0]}.json",
                 f"{localidad}/cortes/{cortes[-1]}.json", f"{localidad}/hillshade.json",
                 f"{localidad}/hillshade.webp", f"{localidad}/terreno.json",
             ]:
@@ -248,8 +252,12 @@ class TestDatosGenerados(unittest.TestCase):
             'id="selector-ciudad"', 'id="chk-relieve"', 'id="chk-mapa-base"', 'id="btn-3d"',
             'id="slider-exageracion"', 'id="slider-relieve"', 'id="btn-play"',
             'id="capas"', "data-layer={capa.layer}",
+            "BuscadorHistorico", "DialogoFuentes",
         ):
             self.assertIn(ident, panel)
+        self.assertTrue((WEB / "app" / "manifest.ts").is_file())
+        self.assertTrue((WEB / "components" / "FichaEdificio.tsx").is_file())
+        self.assertIn("cargarBusqueda", (WEB / "app" / "page.tsx").read_text(encoding="utf-8"))
         self.assertIn("construirTerreno", mapa)
         self.assertIn("construirEdificiosSimulados", mapa)
         self.assertIn("construirCapasVectoriales", mapa)
@@ -260,6 +268,41 @@ class TestDatosGenerados(unittest.TestCase):
         self.assertNotIn("chk-actualidad", panel)
         self.assertNotIn("chk-satelite", panel)
         self.assertTrue((WEB / "public" / "maplibre-gl-worker.js").is_file())
+
+    def test_busqueda_historica(self):
+        for localidad in CORTES_ESPERADOS:
+            meta = cargar_meta(localidad)
+            (lat_min, lon_min), (lat_max, lon_max) = meta["bounds"]
+            cortes_meta = {c["corte"]: c for c in meta["cortes"]}
+            entradas = json.loads(
+                (DATA / localidad / "buscar.json").read_text(encoding="utf-8")
+            )
+            self.assertIsInstance(entradas, list)
+            self.assertGreater(len(entradas), 0, localidad)
+            vistos = set()
+            for entrada in entradas:
+                self.assertEqual(len(entrada), 7, localidad)
+                nombre, corte, anio, layer, lon, lat, prioridad = entrada
+                self.assertIsInstance(nombre, str)
+                self.assertTrue(nombre.strip(), localidad)
+                self.assertEqual(nombre, " ".join(nombre.split()), localidad)
+                self.assertIn(corte, cortes_meta, f"{localidad}/{corte}")
+                self.assertEqual(anio, cortes_meta[corte]["anio"])
+                capas = {c["layer"] for c in cortes_meta[corte]["capas"]}
+                self.assertIn(layer, capas, f"{localidad}/{corte}/{layer}")
+                self.assertTrue(lon_min - 0.001 <= lon <= lon_max + 0.001)
+                self.assertTrue(lat_min - 0.001 <= lat <= lat_max + 0.001)
+                self.assertIsInstance(prioridad, (int, float))
+                clave = (nombre.casefold(), corte, layer)
+                self.assertNotIn(clave, vistos, f"duplicado en {localidad}: {clave}")
+                vistos.add(clave)
+            if localidad == "AGUASCA":
+                self.assertTrue(
+                    any(
+                        e[0] == "BARRIO DEL ENCINO" and e[2] == "1993" and e[3] == "503"
+                        for e in entradas
+                    )
+                )
 
     def test_peso_sitio(self):
         for localidad in CORTES_ESPERADOS:

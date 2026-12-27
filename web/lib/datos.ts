@@ -1,3 +1,4 @@
+import { esBusqueda, type EntradaBusqueda } from "./busqueda";
 import type { CiudadResumen, FeatureCollection, HillshadeMeta, Meta, TerrenoDem } from "./tipos";
 
 const BASE_PATH = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
@@ -256,5 +257,20 @@ export async function cargarTerreno(
     return esTerrenoDem(datos) ? datos : null;
   } catch {
     return null;
+  }
+}
+
+export async function cargarBusqueda(
+  localidad: string,
+  signal?: AbortSignal,
+): Promise<EntradaBusqueda[]> {
+  try {
+    const datos = await pedirJson<unknown>(
+      `data/${encodeURIComponent(localidad)}/buscar.json`,
+      signal,
+    );
+    return esBusqueda(datos) ? datos : [];
+  } catch {
+    return [];
   }
 }

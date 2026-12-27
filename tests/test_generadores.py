@@ -21,6 +21,16 @@ class TestGeneradores(unittest.TestCase):
         cls.bd = build_data
         cls.bi = build_ciudades
 
+    def test_busqueda_normaliza_y_prioriza(self):
+        self.assertEqual(
+            self.bd.normalizar_busqueda("  BARRIO \n DEL  ENCINO "),
+            "BARRIO DEL ENCINO",
+        )
+        self.assertEqual(self.bd.normalizar_busqueda(None), "")
+        self.assertEqual(self.bd.prioridad_busqueda("100", "3", {"altura": 20}), 32.0)
+        self.assertEqual(self.bd.prioridad_busqueda("100", "7", {"altura": "x"}), 15.0)
+        self.assertEqual(self.bd.prioridad_busqueda("100", None, {}), 12.0)
+
     def test_construir_titulo(self):
         lineas = [
             (10, "VILLA DE NUESTRA SEÑORA DE LA ASUNCION"),
