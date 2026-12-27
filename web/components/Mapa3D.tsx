@@ -162,7 +162,10 @@ export default function Mapa3D({
       const y = (0.5 - cy / cw * 0.5) * alto;
       item.x = x;
       item.y = y;
-      item.el.style.transform = `translate(${x.toFixed(2)}px, ${y.toFixed(2)}px) rotate(${item.dato.rotacion}deg) translateY(-100%)`;
+      const rotacion = item.dato.rotacion
+        ? ` rotate(${item.dato.rotacion}deg)`
+        : "";
+      item.el.style.transform = `translate(${x.toFixed(2)}px, ${y.toFixed(2)}px)${rotacion} translateY(-100%)`;
       item.el.style.visibility = "visible";
       if (!recolocar) {
         item.el.style.display = item.colisionVisible ? "" : "none";
@@ -521,6 +524,7 @@ export default function Mapa3D({
     const lista: EtiquetaDom[] = etiquetasDatos.map((dato) => {
       const el = document.createElement("span");
       el.className = "etiqueta-mapa";
+      el.dataset.layer = dato.layer;
       el.textContent = dato.texto;
       el.style.color = dato.color;
       contenedor.appendChild(el);

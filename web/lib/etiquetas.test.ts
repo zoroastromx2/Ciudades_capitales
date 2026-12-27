@@ -3,6 +3,7 @@ import {
   cajaEtiqueta,
   colocarEtiquetas,
   construirEtiquetas,
+  esCapaHorizontal,
   normalizarRotacion,
   prioridadEtiqueta,
   seTraslapan,
@@ -12,6 +13,9 @@ import type { CapaMeta, Feature, FeatureProperties } from "./tipos";
 
 const origen: [number, number] = [-102.3, 21.88];
 const capaRio: CapaMeta = { layer: "101", nombre: "Río", color: "5" };
+const capaCalle: CapaMeta = { layer: "200", nombre: "Calle", color: "7" };
+const capaFerrocarril: CapaMeta = { layer: "210", nombre: "Vía de ferrocarril", color: "35" };
+const capaBarrio: CapaMeta = { layer: "503", nombre: "Barrio", color: "6" };
 const capaTemplo: CapaMeta = { layer: "3A0", nombre: "Templo", color: "3" };
 
 function punto(lon: number, lat: number, props: FeatureProperties): Feature {
@@ -31,6 +35,15 @@ describe("etiquetas", () => {
     expect(normalizarRotacion(270)).toBe(-270);
     expect(normalizarRotacion(-90)).toBe(-270);
     expect(normalizarRotacion(undefined)).toBe(0);
+  });
+
+  it("marca como horizontales vialidad, hidrografía y ferrocarril", () => {
+    for (const layer of ["200", "201", "204", "20A", "20J", "101", "102", "112", "113", "221", "230", "210"]) {
+      expect(esCapaHorizontal(layer), layer).toBe(true);
+    }
+    for (const layer of ["3A0", "503", "20K", "500", "50B"]) {
+      expect(esCapaHorizontal(layer), layer).toBe(false);
+    }
   });
 
   it("escala el tamaño con el zoom y topa la altura en 18", () => {
@@ -94,7 +107,37 @@ describe("etiquetas", () => {
     expect(etiquetas[0].localY).toBeCloseTo(0, 5);
     expect(etiquetas[0].z).toBeCloseTo(21.5, 5);
     expect(etiquetas[0].color).toBe("#1d5e83");
-    expect(etiquetas[0].rotacion).toBe(80);
+    expect(etiquetas[0].layer).toBe("101");
+    expect(etiquetas[0].rotacion).toBe(0);
     expect(etiquetas[0].prioridad).toBe(73);
+  });
+
+  it("deja horizontales vialidad, hidrografía y ferrocarril, y conserva el ángulo del resto", () => {
+    const capas = new Map<string, CapaMeta>([
+      ["200", capaCalle],
+      ["101", capaRio],
+      ["210", capaFerrocarril],
+      ["503", capaBarrio],
+    ]);
+    const features: Feature[] = [
+      punto(origen[0], origen[1], { layer: "200", etiqueta: "C. DEL OBREGON", angulo: 450, altura: 7 }),
+      punto(origen[0], origen[1], { layer: "101", etiqueta: "RIO SAN PEDRO", angulo: 100, altura: 7 }),
+      punto(origen[0], origen[1], { layer: "210", etiqueta: "VIA", angulo: 60, altura: 7 }),
+      punto(origen[0], origen[1], { layer: "503", etiqueta: "BARRIO DEL ENCINO", angulo: 100, altura: 12 }),
+    ];
+    const etiquetas = construirEtiquetas(features, {
+      origen,
+      capasVisibles: new Set(["200", "101", "210", "503"]),
+      capasPorLayer: capas,
+      elevacion: () => 0,
+    });
+    const porLayer = new Map(etiquetas.map((e) => [e.layer, e]));
+    expect(porLayer.get("200")?.rotacion).toBe(0);
+    expect(porLayer.get("101")?.rotacion).toBe(0);
+    expect(porLayer.get("210")?.rotacion).toBe(0);
+    expect(porLayer.get("503")?.rotacion).toBe(80);
+    const cajaCalle = cajaEtiqueta(10, 20, 80, 10, porLayer.get("200")!.rotacion);
+    expect(cajaCalle.minY).toBe(10);
+    expect(cajaCalle.maxY).toBe(20);
   });
 });

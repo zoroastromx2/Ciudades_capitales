@@ -736,6 +736,69 @@ class TestNavegador(unittest.TestCase):
         s.esperar("document.getElementById('buscador-historico').value === ''")
         self.assertEqual(s.errores_js(), [])
 
+    def test_calles_e_hidrografia_horizontales(self):
+        s = self.sesion
+        s.esperar("document.getElementById('anio')?.textContent === '1575'", timeout=12)
+        s.cambiar_valor("#slider", 8)
+        s.esperar("document.getElementById('anio').textContent === '1993'", timeout=12)
+        s.esperar("Number(document.getElementById('mapa').dataset.edificios) > 0", timeout=12)
+        s.eval("document.getElementById('btn-capas').click()")
+        s.esperar("document.getElementById('panel-capas').hidden === false")
+        for layer in ("200", "101", "210"):
+            s.eval(f"document.getElementById('capa-{layer}').click()")
+            s.esperar(f"document.getElementById('capa-{layer}').checked")
+        s.pulsar_tecla("Escape")
+        s.esperar("document.getElementById('panel-capas').hidden === true")
+        s.esperar("document.querySelectorAll('#etiquetas-mapa .etiqueta-mapa[data-layer=\"200\"]').length > 0")
+        s.esperar("document.querySelectorAll('#etiquetas-mapa .etiqueta-mapa[data-layer=\"101\"]').length > 0")
+        s.esperar("document.querySelectorAll('#etiquetas-mapa .etiqueta-mapa[data-layer=\"210\"]').length > 0")
+
+        def estado_etiquetas():
+            return s.eval(
+                """(() => {
+                  const sel = '#etiquetas-mapa .etiqueta-mapa[data-layer="200"],'
+                    + '#etiquetas-mapa .etiqueta-mapa[data-layer="101"],'
+                    + '#etiquetas-mapa .etiqueta-mapa[data-layer="210"]';
+                  const els = [...document.querySelectorAll(sel)];
+                  return {
+                    total: els.length,
+                    conRotacion: els.filter(e => e.style.transform.includes('rotate(')).length,
+                    transformaciones: els.map(e => e.style.transform),
+                  };
+                })()"""
+            )
+
+        antes = estado_etiquetas()
+        self.assertGreater(antes["total"], 0)
+        self.assertEqual(antes["conRotacion"], 0, "las etiquetas de vialidad/hidrografía deben ser horizontales")
+        self.assertTrue(
+            any("translate(" in t for t in antes["transformaciones"]),
+            "las etiquetas deben tener transformación de posición",
+        )
+
+        # Girar el mapa con arrastre derecho: se mueven las anclas pero no recuperan rotación
+        r = s.eval(
+            "(() => { const r = document.getElementById('mapa').getBoundingClientRect(); "
+            "return [r.left, r.top, r.width, r.height]; })()"
+        )
+        cx, cy = r[0] + r[2] / 2, r[1] + r[3] / 2
+        s.send("Input.dispatchMouseEvent", {"type": "mousePressed", "x": cx, "y": cy, "button": "right", "clickCount": 1})
+        for i in range(1, 11):
+            s.send(
+                "Input.dispatchMouseEvent",
+                {"type": "mouseMoved", "x": cx + i * 18, "y": cy, "button": "right", "buttons": 2},
+            )
+            s.pump(0.02)
+        s.send(
+            "Input.dispatchMouseEvent",
+            {"type": "mouseReleased", "x": cx + 180, "y": cy, "button": "right", "clickCount": 1},
+        )
+        s.pump(0.8)
+        despues = estado_etiquetas()
+        self.assertEqual(despues["conRotacion"], 0, "al girar el mapa las calles/hidrografía no deben rotar")
+        self.assertNotEqual(antes["transformaciones"], despues["transformaciones"])
+        self.assertEqual(s.errores_js(), [])
+
     def test_cambio_de_ciudad_a_baja_california(self):
         s = self.sesion
         s.esperar("document.getElementById('titulo-corte')?.textContent === 'Villa de la Asunción'", timeout=12)

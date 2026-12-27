@@ -4,6 +4,7 @@ import type { CapaMeta, Feature } from "./tipos";
 
 export interface EtiquetaDato {
   texto: string;
+  layer: string;
   localX: number;
   localY: number;
   z: number;
@@ -11,6 +12,24 @@ export interface EtiquetaDato {
   altura: number;
   rotacion: number;
   prioridad: number;
+}
+
+const CAPAS_VIALIDAD = new Set([
+  "200", "201", "202", "203", "204", "205", "206", "208", "209",
+  "20A", "20B", "20D", "20G", "20H", "20I", "20J",
+]);
+
+const CAPAS_HIDROGRAFIA = new Set([
+  "100", "101", "102", "105", "112", "113", "115",
+  "220", "221", "222", "224", "225", "22A", "230",
+]);
+
+export function esCapaHorizontal(layer: string): boolean {
+  return (
+    CAPAS_VIALIDAD.has(layer) ||
+    CAPAS_HIDROGRAFIA.has(layer) ||
+    layer === "210"
+  );
 }
 
 export interface OpcionesEtiquetas {
@@ -69,12 +88,13 @@ export function construirEtiquetas(features: Feature[], opciones: OpcionesEtique
     const [localX, localY] = aMetrosLocales(lon, lat, origen);
     etiquetas.push({
       texto,
+      layer: props.layer,
       localX,
       localY,
       z: elevacion(lon, lat) + 1.5,
       color: paletaCapa(capa.color).etiqueta,
       altura,
-      rotacion: normalizarRotacion(props.angulo),
+      rotacion: esCapaHorizontal(props.layer) ? 0 : normalizarRotacion(props.angulo),
       prioridad: prioridadEtiqueta(altura, capa.color),
     });
   }
