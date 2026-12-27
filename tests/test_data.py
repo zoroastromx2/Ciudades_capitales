@@ -120,7 +120,7 @@ class TestDatosGenerados(unittest.TestCase):
             "components/DialogoFuentes.tsx",
             "lib/capa3d.ts", "lib/capas.ts", "lib/capasVectoriales.ts", "lib/datos.ts",
             "lib/busqueda.ts", "lib/edificios.ts", "lib/etiquetas.ts", "lib/fachadas.ts",
-            "lib/mercator.ts", "lib/sombra.ts", "lib/terreno.ts", "lib/tipos.ts",
+            "lib/mercator.ts", "lib/oclusion.ts", "lib/sombra.ts", "lib/terreno.ts", "lib/tipos.ts",
             "public/maplibre-gl-worker.js", "public/iconos/icon-192.png",
             "public/iconos/icon-512.png", "public/iconos/icon-maskable-512.png",
         ]:

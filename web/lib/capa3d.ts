@@ -9,6 +9,12 @@ import {
   FACHADAS_FRAGMENT_CODE,
   type UniformesFachada,
 } from "./fachadas";
+import {
+  construirIndiceEdificios,
+  edificioDelante,
+  terrenoOcluye,
+  type IndiceEdificios,
+} from "./oclusion";
 import { ControlSombra, cuantizarCentroLuz } from "./sombra";
 import type { DatosTerreno } from "./terreno";
 
@@ -68,6 +74,14 @@ export class CapaManzanas3D implements CustomLayerInterface {
   private material?: THREE.MeshLambertMaterial;
   private geometria?: THREE.BufferGeometry;
   private cajas?: Float32Array;
+  private indiceEdificios?: IndiceEdificios;
+  private elevacionTerreno?: (x: number, y: number) => number;
+  private terrenoVisible = false;
+  private oclusionP0 = new THREE.Vector3();
+  private oclusionP1 = new THREE.Vector3();
+  private oclusionDir = new THREE.Vector3();
+  private oclusionInversa = new THREE.Matrix4();
+  private oclusionOrigen = new THREE.Vector3();
   private resaltadoMesh?: THREE.LineSegments;
   private materialResaltado?: THREE.LineBasicMaterial;
   private sol?: THREE.DirectionalLight;
@@ -318,6 +332,9 @@ export class CapaManzanas3D implements CustomLayerInterface {
     this.alFallarTextura = undefined;
     this.alCargarTextura = undefined;
     this.origenMercator = undefined;
+    this.indiceEdificios = undefined;
+    this.elevacionTerreno = undefined;
+    this.terrenoVisible = false;
     this.map = undefined;
   }
 
@@ -344,6 +361,7 @@ export class CapaManzanas3D implements CustomLayerInterface {
     geometria.computeBoundingSphere();
     this.geometria = geometria;
     this.cajas = datos.cajas;
+    this.indiceEdificios = construirIndiceEdificios(datos.cajas) ?? undefined;
     this.uniformesFachada.uEpoca.value = estiloNumerico(datos.epoca);
     this.uniformesFachada.uAlturaPiso.value = Math.max(datos.alturaPiso, 0.001);
     this.mesh.geometry = geometria;
@@ -402,14 +420,69 @@ export class CapaManzanas3D implements CustomLayerInterface {
 
   setTerrenoVisible(visible: boolean, factor: number): void {
     this.factorTerreno = Number.isFinite(factor) ? Math.max(0, factor) : 1;
+    this.terrenoVisible = visible && !!this.geometriaTerreno;
     if (this.terrenoMesh) {
-      this.terrenoMesh.visible = visible && !!this.geometriaTerreno;
+      this.terrenoMesh.visible = this.terrenoVisible;
     }
     if (this.sombraTerrenoMesh) {
-      this.sombraTerrenoMesh.visible = visible && !!this.geometriaTerreno;
+      this.sombraTerrenoMesh.visible = this.terrenoVisible;
     }
     this.versionSombra++;
     this.map?.triggerRepaint();
+  }
+
+  setTerrenoOclusion(elevacionLocal: ((x: number, y: number) => number) | null): void {
+    this.elevacionTerreno = elevacionLocal ?? undefined;
+  }
+
+  estaOcluidaEtiqueta(
+    localX: number,
+    localY: number,
+    localZ: number,
+    px: number,
+    py: number,
+    ancho: number,
+    alto: number,
+  ): boolean {
+    if (!this.map || !this.mesh || ancho <= 0 || alto <= 0) return false;
+    if (this.map.getPitch() <= 1) return false;
+    const tieneEdificios = !!this.indiceEdificios;
+    const tieneTerreno = this.terrenoVisible && !!this.elevacionTerreno;
+    if (!tieneEdificios && !tieneTerreno) return false;
+    const ndcX = (px / ancho) * 2 - 1;
+    const ndcY = -(py / alto) * 2 + 1;
+    const p0 = this.oclusionP0.set(ndcX, ndcY, -1).unproject(this.camera);
+    const p1 = this.oclusionP1.set(ndcX, ndcY, 1).unproject(this.camera);
+    this.oclusionDir.copy(p1).sub(p0).normalize();
+    this.mesh.updateMatrixWorld(true);
+    this.oclusionInversa.copy(this.mesh.matrixWorld).invert();
+    const origen = this.oclusionOrigen.copy(p0).applyMatrix4(this.oclusionInversa);
+    this.oclusionDir.transformDirection(this.oclusionInversa);
+    const tEtiqueta =
+      (localX - origen.x) * this.oclusionDir.x +
+      (localY - origen.y) * this.oclusionDir.y +
+      (localZ - origen.z) * this.oclusionDir.z;
+    if (!(tEtiqueta > 0.5)) return false;
+    const origenArr: [number, number, number] = [origen.x, origen.y, origen.z];
+    const dirArr: [number, number, number] = [
+      this.oclusionDir.x,
+      this.oclusionDir.y,
+      this.oclusionDir.z,
+    ];
+    if (
+      this.indiceEdificios &&
+      edificioDelante(this.indiceEdificios, origenArr, dirArr, tEtiqueta)
+    ) {
+      return true;
+    }
+    if (
+      tieneTerreno &&
+      this.elevacionTerreno &&
+      terrenoOcluye(origenArr, dirArr, tEtiqueta, this.elevacionTerreno)
+    ) {
+      return true;
+    }
+    return false;
   }
 
   setTexturaTerreno(url: string | null): void {
@@ -460,6 +533,7 @@ export class CapaManzanas3D implements CustomLayerInterface {
       this.geometria = undefined;
     }
     this.cajas = undefined;
+    this.indiceEdificios = undefined;
     this.versionSombra++;
     this.mesh.geometry = new THREE.BufferGeometry();
   }

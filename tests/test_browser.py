@@ -828,6 +828,69 @@ class TestNavegador(unittest.TestCase):
             self.assertLessEqual(abs(calle["angulo"]), 90.0001, "el texto debe voltearse para seguir legible")
         self.assertEqual(s.errores_js(), [])
 
+    def test_etiquetas_se_ocultan_tras_edificios_en_3d(self):
+        s = self.sesion
+        s.esperar("document.getElementById('anio')?.textContent === '1575'", timeout=12)
+        s.cambiar_valor("#slider", 8)
+        s.esperar("document.getElementById('anio').textContent === '1993'", timeout=12)
+        s.esperar("Number(document.getElementById('mapa').dataset.edificios) > 0", timeout=12)
+        s.eval("document.getElementById('btn-capas').click()")
+        s.esperar("document.getElementById('panel-capas').hidden === false")
+        s.eval("document.getElementById('capa-200').click()")
+        s.esperar("document.getElementById('capa-200').checked")
+        s.pulsar_tecla("Escape")
+        s.esperar("document.getElementById('panel-capas').hidden === true")
+        s.esperar("document.querySelectorAll('#etiquetas-mapa .etiqueta-mapa[data-layer=\"200\"]').length > 0")
+        r = s.eval(
+            "(() => { const r = document.getElementById('mapa').getBoundingClientRect(); "
+            "return [r.left, r.top, r.width, r.height]; })()"
+        )
+        cx, cy = r[0] + r[2] / 2, r[1] + r[3] / 2
+        for _ in range(5):
+            s.send("Input.dispatchMouseEvent", {"type": "mouseWheel", "x": cx, "y": cy, "deltaX": 0, "deltaY": -180})
+            s.pump(0.12)
+        s.pump(0.6)
+
+        def estado():
+            return s.eval(
+                """(() => {
+                  const els = [...document.querySelectorAll('#etiquetas-mapa .etiqueta-mapa[data-layer="200"]')];
+                  const ocultas = els.filter(e => e.dataset.oculta === '1');
+                  return {
+                    total: els.length,
+                    ocultas: ocultas.length,
+                    ocultasDisplayNone: ocultas.filter(e => getComputedStyle(e).display === 'none').length,
+                    visibles: els.filter(e => e.style.display !== 'none' && e.style.visibility !== 'hidden').length,
+                  };
+                })()"""
+            )
+
+        antes = estado()
+        self.assertGreater(antes["visibles"], 0)
+        self.assertEqual(antes["ocultas"], 0, "en 2D cenital no debe haber oclusión")
+
+        s.eval("document.getElementById('btn-3d').click()")
+        s.esperar("parseFloat(document.getElementById('mapa').dataset.pitch) > 45", timeout=8)
+        s.esperar(
+            "[...document.querySelectorAll('#etiquetas-mapa .etiqueta-mapa[data-layer=\"200\"]')]"
+            ".some(e => e.dataset.oculta === '1')",
+            timeout=8,
+        )
+        en3d = estado()
+        self.assertGreater(en3d["ocultas"], 0, "en 3D debe haber etiquetas ocultas por edificios/terreno")
+        self.assertEqual(en3d["ocultasDisplayNone"], en3d["ocultas"], "la etiqueta oculta debe ocultarse completa")
+        self.assertGreater(en3d["visibles"], 0)
+
+        s.eval("document.getElementById('btn-3d').click()")
+        s.esperar("document.getElementById('mapa').dataset.pitch === '0.0'", timeout=8)
+        s.esperar(
+            "[...document.querySelectorAll('#etiquetas-mapa .etiqueta-mapa[data-layer=\"200\"]')]"
+            ".every(e => e.dataset.oculta !== '1')",
+            timeout=8,
+        )
+        self.assertGreater(estado()["visibles"], 0)
+        self.assertEqual(s.errores_js(), [])
+
     def test_cambio_de_ciudad_a_baja_california(self):
         s = self.sesion
         s.esperar("document.getElementById('titulo-corte')?.textContent === 'Villa de la Asunción'", timeout=12)

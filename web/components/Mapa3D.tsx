@@ -19,6 +19,7 @@ import {
   type DatosEdificios,
   type InfoEdificio,
 } from "@/lib/edificios";
+import { metrosLocalesALonLat } from "@/lib/mercator";
 import { construirTerreno, muestrearElevacion } from "@/lib/terreno";
 import type {
   CapaMeta,
@@ -64,6 +65,7 @@ interface EtiquetaDom {
   y: number;
   rotacion: number;
   colisionVisible: boolean;
+  oculta: boolean;
 }
 
 export default function Mapa3D({
@@ -159,6 +161,8 @@ export default function Mapa3D({
       if (!(cw > 1e-9)) {
         item.x = Number.NaN;
         item.y = Number.NaN;
+        item.oculta = false;
+        item.el.dataset.oculta = "0";
         item.el.style.visibility = "hidden";
         item.el.style.display = "none";
         continue;
@@ -175,7 +179,19 @@ export default function Mapa3D({
       item.el.style.transform = `translate(${x.toFixed(2)}px, ${y.toFixed(2)}px)${rotacion} translateY(-100%)`;
       item.el.style.visibility = "visible";
       if (!recolocar) {
-        item.el.style.display = item.colisionVisible ? "" : "none";
+        const oculta =
+          capaRef.current?.estaOcluidaEtiqueta(
+            item.dato.localX,
+            item.dato.localY,
+            item.dato.z,
+            x,
+            y,
+            ancho,
+            alto,
+          ) ?? false;
+        item.oculta = oculta;
+        item.el.dataset.oculta = oculta ? "1" : "0";
+        item.el.style.display = item.colisionVisible && !oculta ? "" : "none";
       }
     }
     if (!recolocar) return;
@@ -205,7 +221,25 @@ export default function Mapa3D({
       const item = lista[i];
       const visible = !!candidatas[i].caja && visibles[i];
       item.colisionVisible = visible;
-      item.el.style.display = visible ? "" : "none";
+      if (visible) {
+        const oculta =
+          capaRef.current?.estaOcluidaEtiqueta(
+            item.dato.localX,
+            item.dato.localY,
+            item.dato.z,
+            item.x,
+            item.y,
+            ancho,
+            alto,
+          ) ?? false;
+        item.oculta = oculta;
+        item.el.dataset.oculta = oculta ? "1" : "0";
+        item.el.style.display = oculta ? "none" : "";
+      } else {
+        item.oculta = false;
+        item.el.dataset.oculta = "0";
+        item.el.style.display = "none";
+      }
     }
   }, []);
 
@@ -432,10 +466,23 @@ export default function Mapa3D({
       : null;
     capa.setTexturaTerreno(url);
     capa.setTerrenoVisible(!!terreno && !!url, factorRelieve);
+    if (terreno && url) {
+      const origen: [number, number] = [
+        (meta.bounds[0][1] + meta.bounds[1][1]) / 2,
+        (meta.bounds[0][0] + meta.bounds[1][0]) / 2,
+      ];
+      const factor = factorRelieve;
+      capa.setTerrenoOclusion((x, y) => {
+        const [lon, lat] = metrosLocalesALonLat(x, y, origen);
+        return (muestrearElevacion(terreno, lon, lat) - terreno.elevacionBase) * factor;
+      });
+    } else {
+      capa.setTerrenoOclusion(null);
+    }
     contenedor.dataset.relieve = activo && url ? String(factorRelieve) : "0";
     contenedor.dataset.relieveUrl = url ?? "";
     contenedor.dataset.terreno = !!terreno && !!url ? "visible" : "oculto";
-  }, [relieve, terreno, factorRelieve, mostrarMapaBase, listo, meta.localidad]);
+  }, [relieve, terreno, factorRelieve, mostrarMapaBase, listo, meta.localidad, meta.bounds]);
 
   const mostrarManzanas = capasVisibles.has("012");
 
@@ -534,10 +581,19 @@ export default function Mapa3D({
       el.className = "etiqueta-mapa";
       el.dataset.layer = dato.layer;
       el.dataset.rotacionBase = String(dato.rotacion);
+      el.dataset.oculta = "0";
       el.textContent = dato.texto;
       el.style.color = dato.color;
       contenedor.appendChild(el);
-      return { dato, el, x: Number.NaN, y: Number.NaN, rotacion: dato.rotacion, colisionVisible: false };
+      return {
+        dato,
+        el,
+        x: Number.NaN,
+        y: Number.NaN,
+        rotacion: dato.rotacion,
+        colisionVisible: false,
+        oculta: false,
+      };
     });
     etiquetasRef.current = lista;
     colisionPendienteRef.current = true;
