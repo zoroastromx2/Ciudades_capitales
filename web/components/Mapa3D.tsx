@@ -21,6 +21,7 @@ import {
   type InfoEdificio,
 } from "@/lib/edificios";
 import { aMetrosLocales, metrosLocalesALonLat } from "@/lib/mercator";
+import type { Tema } from "@/lib/tema";
 import { construirTerreno, muestrearElevacion } from "@/lib/terreno";
 import type {
   CapaMeta,
@@ -45,6 +46,7 @@ interface Props {
   capasVisibles: ReadonlySet<string>;
   anio: string;
   mostrarMapaBase: boolean;
+  tema: Tema;
   vista3D: boolean;
   exageracion: number;
   factorRelieve: number;
@@ -81,6 +83,7 @@ export default function Mapa3D({
   capasVisibles,
   anio,
   mostrarMapaBase,
+  tema,
   vista3D,
   exageracion,
   factorRelieve,
@@ -102,6 +105,7 @@ export default function Mapa3D({
   const erroresBaseRef = useRef(0);
   const baseCargadaRef = useRef(false);
   const mostrarBaseRef = useRef(mostrarMapaBase);
+  const temaRef = useRef(tema);
   const anioRef = useRef(anio);
   const onFalloRef = useRef(onFalloMapaBase);
   const onFalloWebGLRef = useRef(onFalloWebGL);
@@ -119,6 +123,23 @@ export default function Mapa3D({
   useEffect(() => {
     mostrarBaseRef.current = mostrarMapaBase;
   }, [mostrarMapaBase]);
+
+  useEffect(() => {
+    temaRef.current = tema;
+    const map = mapRef.current;
+    if (!map || !listo) return;
+    const oscuro = tema === "oscuro";
+    if (map.getLayer("fondo")) {
+      map.setPaintProperty("fondo", "background-color", oscuro ? "#181512" : "#e8e5db");
+    }
+    if (map.getLayer("mapa-base")) {
+      map.setPaintProperty("mapa-base", "raster-saturation", oscuro ? -0.78 : -0.6);
+      map.setPaintProperty("mapa-base", "raster-contrast", oscuro ? 0.08 : -0.05);
+      map.setPaintProperty("mapa-base", "raster-brightness-min", oscuro ? 0.02 : 0.05);
+      map.setPaintProperty("mapa-base", "raster-brightness-max", oscuro ? 0.56 : 1);
+    }
+    capaRef.current?.setTema(tema);
+  }, [tema, listo]);
   useEffect(() => {
     anioRef.current = anio;
   }, [anio]);
@@ -304,7 +325,9 @@ export default function Mapa3D({
             {
               id: "fondo",
               type: "background",
-              paint: { "background-color": "#e8e5db" },
+              paint: {
+                "background-color": temaRef.current === "oscuro" ? "#181512" : "#e8e5db",
+              },
             },
           ],
         },

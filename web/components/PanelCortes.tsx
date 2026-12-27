@@ -6,6 +6,7 @@ import DialogoFuentes from "@/components/DialogoFuentes";
 import type { EntradaBusqueda } from "@/lib/busqueda";
 import type { CiudadResumen, CorteMeta, Meta } from "@/lib/tipos";
 import { EXAGERACION_MAX, EXAGERACION_MIN } from "@/lib/mercator";
+import type { Tema } from "@/lib/tema";
 import { FACTOR_RELIEVE_MAX, FACTOR_RELIEVE_MIN } from "@/lib/terreno";
 import { urlConCiudad } from "@/lib/urlCiudad";
 
@@ -24,6 +25,8 @@ interface Props {
   factorRelieve: number;
   hayRelieve: boolean;
   mostrarMapaBase: boolean;
+  tema: Tema;
+  onAlternarTema: () => void;
   busqueda: readonly EntradaBusqueda[];
   onSeleccionarBusqueda: (entrada: EntradaBusqueda) => void;
   onCambiarCorte: (idx: number) => void;
@@ -55,6 +58,8 @@ export default function PanelCortes({
   factorRelieve,
   hayRelieve,
   mostrarMapaBase,
+  tema,
+  onAlternarTema,
   busqueda,
   onSeleccionarBusqueda,
   onCambiarCorte,
@@ -106,7 +111,30 @@ export default function PanelCortes({
   return (
     <aside id="panel" aria-label="Controles del mapa">
       <header className="cabecera">
-        <p className="eyebrow">SIHCA · {meta.ciudad}</p>
+        <div className="cabecera-fila">
+          <p className="eyebrow">SIHCA · {meta.ciudad}</p>
+          <button
+            id="btn-tema"
+            type="button"
+            className="btn-tema"
+            aria-pressed={tema === "oscuro"}
+            aria-label={tema === "oscuro" ? "Cambiar a modo claro" : "Cambiar a modo oscuro"}
+            title={tema === "oscuro" ? "Cambiar a tema claro (Papel)" : "Cambiar a tema oscuro (Tinta)"}
+            onClick={onAlternarTema}
+          >
+            {tema === "oscuro" ? (
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="4" />
+                <path d="M12 2v2M12 20v2m-7.07-17.07 1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2m-15.66 5.66-1.41 1.41m14.14-14.14-1.41 1.41" />
+              </svg>
+            ) : (
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z" />
+              </svg>
+            )}
+            <span>{tema === "oscuro" ? "Papel" : "Tinta"}</span>
+          </button>
+        </div>
         <div className="selector-fila">
           <label className="selector-ciudad" htmlFor="selector-ciudad">
             <span>Ciudad</span>
