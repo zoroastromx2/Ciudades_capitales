@@ -13,6 +13,7 @@ import {
   construirIndiceEdificios,
   edificioEnRayo,
   muestrearCajaEtiqueta,
+  muestrearInsignia,
   rayoAlcanzaTerreno,
   terrenoOcluye,
   type IndiceEdificios,
@@ -477,6 +478,7 @@ export class CapaManzanas3D implements CustomLayerInterface {
     anchoEtiqueta = 0,
     altoEtiqueta = 0,
     rotacion = 0,
+    esInsignia = false,
   ): boolean {
     if (!this.map || !this.mesh || ancho <= 0 || alto <= 0) return false;
     if (this.map.getPitch() <= 1) return false;
@@ -510,7 +512,9 @@ export class CapaManzanas3D implements CustomLayerInterface {
 
     const muestras =
       anchoEtiqueta > 0 && altoEtiqueta > 0
-        ? muestrearCajaEtiqueta(px, py, anchoEtiqueta, altoEtiqueta, rotacion)
+        ? esInsignia
+          ? muestrearInsignia(px, py, anchoEtiqueta, altoEtiqueta)
+          : muestrearCajaEtiqueta(px, py, anchoEtiqueta, altoEtiqueta, rotacion)
         : ([[px, py]] as [number, number][]);
     for (const [sx, sy] of muestras) {
       const rayo = this.rayoLocalEnPixel(sx, sy, ancho, alto);

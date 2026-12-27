@@ -1,6 +1,10 @@
 import { paletaCapa } from "./capas";
 import { aMetrosLocales, type LonLat } from "./mercator";
-import type { CapaMeta, Feature } from "./tipos";
+import type { CapaMeta, Feature, FeatureProperties } from "./tipos";
+
+export const OFFSET_INSIGNIA_Y = 12;
+export const RADIO_PUNTO_INSIGNIA = 4;
+export const BONO_PRIORIDAD_INSIGNIA = 1000;
 
 export interface EtiquetaDato {
   texto: string;
@@ -12,7 +16,12 @@ export interface EtiquetaDato {
   altura: number;
   rotacion: number;
   giraConMapa: boolean;
+  esInsignia: boolean;
   prioridad: number;
+}
+
+export function esPuntoInsignia(props: FeatureProperties, colorCapa?: string): boolean {
+  return props.tabla === "R" || String(colorCapa) === "3";
 }
 
 const CAPAS_VIALIDAD = new Set([
@@ -90,11 +99,12 @@ export function construirEtiquetas(features: Feature[], opciones: OpcionesEtique
     const coords = feature.geometry.coordinates as [number, number];
     if (!Array.isArray(coords) || coords.length < 2) continue;
     const [lon, lat] = coords;
-    const texto = String(props.etiqueta ?? capa.nombre).trim();
+    const texto = String(props.etiqueta ?? capa.nombre).replace(/\s+/g, " ").trim();
     if (!texto) continue;
     const altura = Number(props.altura) || 7;
     const [localX, localY] = aMetrosLocales(lon, lat, origen);
-    const giraConMapa = esCapaVialidad(props.layer);
+    const esInsignia = esPuntoInsignia(props, capa.color);
+    const giraConMapa = !esInsignia && esCapaVialidad(props.layer);
     etiquetas.push({
       texto,
       layer: props.layer,
@@ -103,9 +113,16 @@ export function construirEtiquetas(features: Feature[], opciones: OpcionesEtique
       z: elevacion(lon, lat) + 1.5,
       color: paletaCapa(capa.color).etiqueta,
       altura,
-      rotacion: esCapaHorizontal(props.layer) ? 0 : normalizarRotacion(props.angulo),
+      rotacion: esInsignia
+        ? 0
+        : esCapaHorizontal(props.layer)
+          ? 0
+          : normalizarRotacion(props.angulo),
       giraConMapa,
-      prioridad: prioridadEtiqueta(altura, capa.color),
+      esInsignia,
+      prioridad:
+        prioridadEtiqueta(altura, capa.color) +
+        (esInsignia ? BONO_PRIORIDAD_INSIGNIA : 0),
     });
   }
   return etiquetas;
@@ -142,6 +159,30 @@ export function cajaEtiqueta(
     maxY = Math.max(maxY, ey);
   }
   return { esquinas, minX, minY, maxX, maxY };
+}
+
+export function cajaEtiquetaInsignia(
+  x: number,
+  y: number,
+  ancho: number,
+  alto: number,
+): CajaEtiqueta {
+  const minX = x - ancho / 2;
+  const maxX = x + ancho / 2;
+  const minY = y - alto - OFFSET_INSIGNIA_Y;
+  const maxY = y + RADIO_PUNTO_INSIGNIA;
+  return {
+    esquinas: [
+      [minX, minY],
+      [maxX, minY],
+      [maxX, maxY],
+      [minX, maxY],
+    ],
+    minX,
+    minY,
+    maxX,
+    maxY,
+  };
 }
 
 export function seTraslapan(a: CajaEtiqueta, b: CajaEtiqueta, margen: number): boolean {

@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
+  BONO_PRIORIDAD_INSIGNIA,
   cajaEtiqueta,
+  cajaEtiquetaInsignia,
   colocarEtiquetas,
   construirEtiquetas,
   esCapaHorizontal,
   esCapaVialidad,
+  esPuntoInsignia,
   normalizarOrientacion,
   normalizarRotacion,
   prioridadEtiqueta,
@@ -19,6 +22,7 @@ const capaCalle: CapaMeta = { layer: "200", nombre: "Calle", color: "7" };
 const capaFerrocarril: CapaMeta = { layer: "210", nombre: "Vía de ferrocarril", color: "35" };
 const capaBarrio: CapaMeta = { layer: "503", nombre: "Barrio", color: "6" };
 const capaTemplo: CapaMeta = { layer: "3A0", nombre: "Templo", color: "3" };
+const capaPlaza: CapaMeta = { layer: "35K", nombre: "Plaza", color: "3" };
 
 function punto(lon: number, lat: number, props: FeatureProperties): Feature {
   return {
@@ -65,6 +69,68 @@ describe("etiquetas", () => {
     expect(normalizarOrientacion(270)).toBe(90);
     expect(normalizarOrientacion(-270)).toBe(90);
     expect(normalizarOrientacion(360)).toBe(0);
+  });
+
+  it("marca como insignia los rasgos y el equipamiento de otras tablas", () => {
+    expect(esPuntoInsignia({ layer: "503", tabla: "R" }, "6")).toBe(true);
+    expect(esPuntoInsignia({ layer: "35K", tabla: "T" }, "3")).toBe(true);
+    expect(esPuntoInsignia({ layer: "200", tabla: "T" }, "7")).toBe(false);
+    expect(esPuntoInsignia({ layer: "101", tabla: "T" }, "5")).toBe(false);
+    expect(BONO_PRIORIDAD_INSIGNIA).toBeGreaterThan(0);
+
+    const capas = new Map<string, CapaMeta>([
+      ["503", capaBarrio],
+      ["35K", capaPlaza],
+      ["200", capaCalle],
+    ]);
+    const features: Feature[] = [
+      punto(origen[0], origen[1], {
+        layer: "503",
+        tabla: "R",
+        etiqueta: "BARRIO  DEL  ENCINO",
+        angulo: 100,
+        altura: 7,
+      }),
+      punto(origen[0], origen[1], {
+        layer: "35K",
+        tabla: "T",
+        etiqueta: "PLAZA MAYOR",
+        angulo: 80,
+        altura: 7,
+      }),
+      punto(origen[0], origen[1], {
+        layer: "200",
+        tabla: "T",
+        etiqueta: "C. DEL OBREGON",
+        angulo: 100,
+        altura: 12,
+      }),
+    ];
+    const etiquetas = construirEtiquetas(features, {
+      origen,
+      capasVisibles: new Set(["503", "35K", "200"]),
+      capasPorLayer: capas,
+      elevacion: () => 0,
+    });
+    const porLayer = new Map(etiquetas.map((e) => [e.layer, e]));
+    const barrio = porLayer.get("503")!;
+    const plaza = porLayer.get("35K")!;
+    const calle = porLayer.get("200")!;
+    expect(barrio.texto).toBe("BARRIO DEL ENCINO");
+    expect(barrio.esInsignia).toBe(true);
+    expect(barrio.rotacion).toBe(0);
+    expect(barrio.giraConMapa).toBe(false);
+    expect(plaza.esInsignia).toBe(true);
+    expect(plaza.rotacion).toBe(0);
+    expect(plaza.giraConMapa).toBe(false);
+    expect(calle.esInsignia).toBe(false);
+    expect(calle.rotacion).toBe(80);
+    expect(calle.giraConMapa).toBe(true);
+    expect(barrio.prioridad).toBeGreaterThan(calle.prioridad);
+    expect(plaza.prioridad).toBeGreaterThan(calle.prioridad);
+
+    const caja = cajaEtiquetaInsignia(100, 200, 80, 20);
+    expect([caja.minX, caja.maxX, caja.minY, caja.maxY]).toEqual([60, 140, 168, 204]);
   });
 
   it("escala el tamaño con el zoom y topa la altura en 18", () => {

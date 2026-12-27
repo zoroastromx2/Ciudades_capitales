@@ -4,6 +4,7 @@ import {
   edificioDelante,
   edificioEnRayo,
   muestrearCajaEtiqueta,
+  muestrearInsignia,
   rayoAlcanzaTerreno,
   rayoIntersecaCaja,
   recorrerCeldasSegmento,
@@ -88,6 +89,15 @@ describe("oclusión de etiquetas", () => {
     expect(terrenoOcluye(origen, dir, 100, () => 15)).toBe(true);
     expect(terrenoOcluye(origen, dir, 100, (x) => (x > 40 && x < 60 ? 20 : 0))).toBe(true);
     expect(terrenoOcluye(origen, dir, 100, (x) => (x > 40 && x < 60 ? 5 : 0))).toBe(false);
+  });
+
+  it("muestrea la insignia centrada incluyendo tallo y punto", () => {
+    const muestras = muestrearInsignia(100, 200, 80, 20);
+    expect(muestras.length).toBeGreaterThanOrEqual(12);
+    expect(Math.min(...muestras.map(([x]) => x))).toBe(60);
+    expect(Math.max(...muestras.map(([x]) => x))).toBe(140);
+    expect(Math.min(...muestras.map(([, y]) => y))).toBe(168);
+    expect(Math.max(...muestras.map(([, y]) => y))).toBe(204);
   });
 
   it("detecta edificios en cualquier punto del rayo, aunque estén detrás del ancla", () => {

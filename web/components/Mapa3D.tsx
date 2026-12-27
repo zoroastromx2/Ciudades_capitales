@@ -7,9 +7,11 @@ import { construirCapasVectoriales } from "@/lib/capasVectoriales";
 import { rutaPublica } from "@/lib/datos";
 import {
   cajaEtiqueta,
+  cajaEtiquetaInsignia,
   colocarEtiquetas,
   construirEtiquetas,
   normalizarOrientacion,
+  OFFSET_INSIGNIA_Y,
   tamanoEtiqueta,
   type CajaEtiqueta,
   type EtiquetaDato,
@@ -177,8 +179,12 @@ export default function Mapa3D({
         ? normalizarOrientacion(item.dato.rotacion - bearing)
         : item.dato.rotacion;
       item.rotacion = angulo;
-      const rotacion = angulo ? ` rotate(${angulo.toFixed(2)}deg)` : "";
-      item.el.style.transform = `translate(${x.toFixed(2)}px, ${y.toFixed(2)}px)${rotacion} translateY(-100%)`;
+      if (item.dato.esInsignia) {
+        item.el.style.transform = `translate(${x.toFixed(2)}px, ${y.toFixed(2)}px) translate(-50%, -100%) translateY(-${OFFSET_INSIGNIA_Y}px)`;
+      } else {
+        const rotacion = angulo ? ` rotate(${angulo.toFixed(2)}deg)` : "";
+        item.el.style.transform = `translate(${x.toFixed(2)}px, ${y.toFixed(2)}px)${rotacion} translateY(-100%)`;
+      }
       item.el.style.visibility = "visible";
       if (!recolocar) {
         const oculta =
@@ -193,6 +199,7 @@ export default function Mapa3D({
             item.ancho,
             item.alto,
             item.rotacion,
+            item.dato.esInsignia,
           ) ?? false;
         item.oculta = oculta;
         item.el.dataset.oculta = oculta ? "1" : "0";
@@ -203,7 +210,10 @@ export default function Mapa3D({
     colisionPendienteRef.current = false;
     const zoomRef = zoomRefEtiquetasRef.current;
     for (const item of lista) {
-      const px = tamanoEtiqueta(item.dato.altura, zoom, zoomRef);
+      const base = tamanoEtiqueta(item.dato.altura, zoom, zoomRef);
+      const px = item.dato.esInsignia
+        ? Math.max(10, Math.min(14, base + 5))
+        : base;
       const medible = px >= 0.5 && Number.isFinite(item.x);
       item.el.style.display = medible ? "" : "none";
       if (medible) item.el.style.fontSize = `${px.toFixed(2)}px`;
@@ -221,7 +231,9 @@ export default function Mapa3D({
       item.ancho = w;
       item.alto = h;
       if (w <= 0 || h <= 0) continue;
-      candidatas[i].caja = cajaEtiqueta(item.x, item.y, w, h, item.rotacion);
+      candidatas[i].caja = item.dato.esInsignia
+        ? cajaEtiquetaInsignia(item.x, item.y, w, h)
+        : cajaEtiqueta(item.x, item.y, w, h, item.rotacion);
     }
     const visibles = colocarEtiquetas(candidatas);
     for (let i = 0; i < lista.length; i++) {
@@ -241,6 +253,7 @@ export default function Mapa3D({
             item.ancho,
             item.alto,
             item.rotacion,
+            item.dato.esInsignia,
           ) ?? false;
         item.oculta = oculta;
         item.el.dataset.oculta = oculta ? "1" : "0";
@@ -607,12 +620,19 @@ export default function Mapa3D({
       : [];
     const lista: EtiquetaDom[] = etiquetasDatos.map((dato) => {
       const el = document.createElement("span");
-      el.className = "etiqueta-mapa";
+      el.className = dato.esInsignia
+        ? "etiqueta-mapa etiqueta-insignia"
+        : "etiqueta-mapa";
       el.dataset.layer = dato.layer;
+      el.dataset.tipo = dato.esInsignia ? "insignia" : "texto";
       el.dataset.rotacionBase = String(dato.rotacion);
       el.dataset.oculta = "0";
       el.textContent = dato.texto;
-      el.style.color = dato.color;
+      if (dato.esInsignia) {
+        el.style.setProperty("--acento-etiqueta", dato.color);
+      } else {
+        el.style.color = dato.color;
+      }
       contenedor.appendChild(el);
       return {
         dato,

@@ -1,3 +1,5 @@
+import { OFFSET_INSIGNIA_Y, RADIO_PUNTO_INSIGNIA } from "./etiquetas";
+
 export interface IndiceEdificios {
   cajas: Float32Array;
   celda: number;
@@ -226,6 +228,29 @@ export function muestrearCajaEtiqueta(
     const db = Math.hypot(b[0] - (x + (ancho / 2) * cos + (alto / 2) * sin), b[1] - (y + (ancho / 2) * sin - (alto / 2) * cos));
     return da - db;
   });
+  return muestras;
+}
+
+export function muestrearInsignia(
+  x: number,
+  y: number,
+  ancho: number,
+  alto: number,
+): [number, number][] {
+  const columnas = Math.max(3, Math.min(5, Math.ceil(ancho / 25)));
+  const filas = 4;
+  const minX = x - ancho / 2;
+  const maxX = x + ancho / 2;
+  const minY = y - alto - OFFSET_INSIGNIA_Y;
+  const maxY = y + RADIO_PUNTO_INSIGNIA;
+  const muestras: [number, number][] = [];
+  for (let fila = 0; fila < filas; fila++) {
+    const py = minY + ((maxY - minY) * fila) / (filas - 1);
+    for (let col = 0; col < columnas; col++) {
+      const px = minX + ((maxX - minX) * col) / (columnas - 1);
+      muestras.push([px, py]);
+    }
+  }
   return muestras;
 }
 

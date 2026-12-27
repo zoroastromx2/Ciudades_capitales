@@ -891,6 +891,100 @@ class TestNavegador(unittest.TestCase):
         self.assertGreater(estado()["visibles"], 0)
         self.assertEqual(s.errores_js(), [])
 
+    def test_insignias_rasgos_y_equipamiento(self):
+        s = self.sesion
+        s.esperar("document.getElementById('anio')?.textContent === '1575'", timeout=12)
+        s.cambiar_valor("#slider", 8)
+        s.esperar("document.getElementById('anio').textContent === '1993'", timeout=12)
+        s.esperar("Number(document.getElementById('mapa').dataset.edificios) > 0", timeout=12)
+        s.eval("document.getElementById('btn-capas').click()")
+        s.esperar("document.getElementById('panel-capas').hidden === false")
+        for layer in ("503", "200"):
+            s.eval(f"document.getElementById('capa-{layer}').click()")
+            s.esperar(f"document.getElementById('capa-{layer}').checked")
+        s.pulsar_tecla("Escape")
+        s.esperar("document.getElementById('panel-capas').hidden === true")
+        s.esperar("document.querySelectorAll('#etiquetas-mapa .etiqueta-insignia[data-layer=\"503\"]').length > 0")
+        s.esperar("document.querySelectorAll('#etiquetas-mapa .etiqueta-mapa[data-layer=\"200\"]').length > 0")
+
+        estilo = s.eval(
+            """(() => {
+              const el = document.querySelector('#etiquetas-mapa .etiqueta-insignia[data-layer="503"]');
+              const cs = getComputedStyle(el);
+              const antes = getComputedStyle(el, '::before');
+              const despues = getComputedStyle(el, '::after');
+              return {
+                texto: el.textContent,
+                tipo: el.dataset.tipo,
+                color: cs.color,
+                fondo: cs.backgroundColor,
+                radio: cs.borderRadius,
+                peso: cs.fontWeight,
+                transform: el.style.transform,
+                ancho: el.offsetWidth,
+                alto: el.offsetHeight,
+                tallo: antes.content,
+                puntoRadio: despues.borderRadius,
+                puntoFondo: despues.backgroundColor,
+                callePlana: document.querySelectorAll('#etiquetas-mapa .etiqueta-mapa[data-layer="200"]:not(.etiqueta-insignia)').length,
+              };
+            })()"""
+        )
+        self.assertIn("BARRIO DEL ENCINO", estilo["texto"])
+        self.assertEqual(estilo["tipo"], "insignia")
+        self.assertEqual(estilo["color"], "rgb(255, 255, 255)")
+        self.assertNotEqual(estilo["fondo"], "rgba(0, 0, 0, 0)")
+        self.assertNotEqual(estilo["radio"], "0px")
+        self.assertEqual(estilo["peso"], "700")
+        self.assertNotIn("rotate(", estilo["transform"])
+        self.assertGreater(estilo["ancho"], 0)
+        self.assertGreater(estilo["alto"], 0)
+        self.assertNotEqual(estilo["tallo"], "none")
+        self.assertEqual(estilo["puntoRadio"], "50%")
+        self.assertNotEqual(estilo["puntoFondo"], "rgba(0, 0, 0, 0)")
+        self.assertGreater(estilo["callePlana"], 0, "las calles deben seguir como texto plano")
+
+        # Al girar el mapa la insignia sigue horizontal
+        r = s.eval(
+            "(() => { const r = document.getElementById('mapa').getBoundingClientRect(); "
+            "return [r.left, r.top, r.width, r.height]; })()"
+        )
+        cx, cy = r[0] + r[2] / 2, r[1] + r[3] / 2
+        s.send("Input.dispatchMouseEvent", {"type": "mousePressed", "x": cx, "y": cy, "button": "right", "clickCount": 1})
+        for i in range(1, 11):
+            s.send(
+                "Input.dispatchMouseEvent",
+                {"type": "mouseMoved", "x": cx + i * 18, "y": cy, "button": "right", "buttons": 2},
+            )
+            s.pump(0.02)
+        s.send(
+            "Input.dispatchMouseEvent",
+            {"type": "mouseReleased", "x": cx + 180, "y": cy, "button": "right", "clickCount": 1},
+        )
+        s.pump(0.6)
+        self.assertNotIn(
+            "rotate(",
+            s.eval("document.querySelector('#etiquetas-mapa .etiqueta-insignia[data-layer=\"503\"]').style.transform"),
+        )
+
+        # Equipamiento desde otra tabla (textos) en Campeche 1993, capa 330
+        s.seleccionar("#selector-ciudad", "CAMPECHE")
+        s.esperar("document.getElementById('anio').textContent === '1658'", timeout=15)
+        s.cambiar_valor("#slider", 6)
+        s.esperar("document.getElementById('anio').textContent === '1993'", timeout=12)
+        s.esperar("Number(document.getElementById('mapa').dataset.edificios) > 0", timeout=12)
+        s.eval("document.getElementById('btn-capas').click()")
+        s.esperar("document.getElementById('panel-capas').hidden === false")
+        s.eval("document.getElementById('capa-330').click()")
+        s.esperar("document.getElementById('capa-330').checked")
+        s.pulsar_tecla("Escape")
+        s.esperar("document.querySelectorAll('#etiquetas-mapa .etiqueta-insignia[data-layer=\"330\"]').length > 0")
+        self.assertIn(
+            "BALUARTE",
+            s.eval("document.querySelector('#etiquetas-mapa .etiqueta-insignia[data-layer=\"330\"]').textContent"),
+        )
+        self.assertEqual(s.errores_js(), [])
+
     def test_cambio_de_ciudad_a_baja_california(self):
         s = self.sesion
         s.esperar("document.getElementById('titulo-corte')?.textContent === 'Villa de la Asunción'", timeout=12)
