@@ -258,7 +258,7 @@ class TestDatosGenerados(unittest.TestCase):
         for script in ("postinstall", "build", "typecheck", "lint", "test"):
             self.assertIn(script, pkg["scripts"])
         config = (WEB / "next.config.ts").read_text(encoding="utf-8")
-        self.assertIn('output: "export"', config)
+        self.assertIn('output: standalone ? "standalone" : "export"', config)
         self.assertIn("NEXT_PUBLIC_BASE_PATH", config)
         mapa = (WEB / "components" / "Mapa3D.tsx").read_text(encoding="utf-8")
         self.assertIn("tile.openstreetmap.org", mapa)
