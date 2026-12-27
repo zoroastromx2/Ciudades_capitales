@@ -59,6 +59,7 @@ export class CapaManzanas3D implements CustomLayerInterface {
   private map?: MapLibreMap;
   private camera = new THREE.Camera();
   private scene = new THREE.Scene();
+  private escenaTerreno = new THREE.Scene();
   private renderer?: THREE.WebGLRenderer;
   private mesh?: THREE.Mesh;
   private material?: THREE.MeshLambertMaterial;
@@ -104,6 +105,7 @@ export class CapaManzanas3D implements CustomLayerInterface {
     this.map = map;
     this.camera = new THREE.Camera();
     this.scene = new THREE.Scene();
+    this.escenaTerreno = new THREE.Scene();
     this.controlSombra.reiniciar();
     this.radioSombra = 0;
     this.uniformesFachada = crearUniformesFachada();
@@ -141,7 +143,7 @@ export class CapaManzanas3D implements CustomLayerInterface {
     this.terrenoMesh = new THREE.Mesh(new THREE.BufferGeometry(), this.materialTerreno);
     this.terrenoMesh.frustumCulled = false;
     this.terrenoMesh.visible = false;
-    this.scene.add(this.terrenoMesh);
+    this.escenaTerreno.add(this.terrenoMesh);
 
     this.materialSombraTerreno = new THREE.ShadowMaterial({
       color: 0x22303a,
@@ -249,6 +251,10 @@ export class CapaManzanas3D implements CustomLayerInterface {
     this.camera.projectionMatrix.fromArray(Array.from(options.modelViewProjectionMatrix));
     this.camera.projectionMatrixInverse.copy(this.camera.projectionMatrix).invert();
     this.renderer.resetState();
+    // El terreno se dibuja aparte y se limpia su profundidad: comparte la matriz
+    // lejana de MapLibre y, en pendientes, su profundidad podía tapar techos.
+    this.renderer.render(this.escenaTerreno, this.camera);
+    this.renderer.clearDepth();
     this.renderer.render(this.scene, this.camera);
     this.renderer.resetState();
     if (this.alRenderizar && this.origenMercator && this.map) {

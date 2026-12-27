@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   ALTURA_PISO_M,
   ESTILOS_EPOCA,
+  MARGEN_APOYO_M,
   PROFUNDIDAD_CIMENTACION_M,
   construirEdificiosSimulados,
   obtenerEpoca,
@@ -196,7 +197,7 @@ describe("edificios simulados", () => {
       }),
       "base",
     );
-    expect(centros).toBe(datos.cantidadEdificios);
+    expect(centros).toBeGreaterThanOrEqual(datos.cantidadEdificios);
     let zMin = Infinity;
     let zMax = -Infinity;
     for (let i = 2; i < datos.positions.length; i += 3) {
@@ -204,12 +205,38 @@ describe("edificios simulados", () => {
       zMax = Math.max(zMax, datos.positions[i]);
     }
     expect(zMin).toBeCloseTo(25 - PROFUNDIDAD_CIMENTACION_M, 4);
-    expect(zMax).toBeCloseTo(25 + datos.alturaMax, 4);
+    expect(zMax).toBeCloseTo(25 + MARGEN_APOYO_M + datos.alturaMax, 4);
 
     const plano = construirEdificiosSimulados(features, opciones(1993, 0, () => 25), "base");
     for (let i = 2; i < plano.positions.length; i += 3) {
-      expect(plano.positions[i]).toBeCloseTo(25, 4);
+      expect(plano.positions[i]).toBeCloseTo(25 + MARGEN_APOYO_M, 4);
     }
+  });
+
+  it("apoya cada edificio en la cota más alta de su huella y cimenta hasta la más baja", () => {
+    const muestras: number[] = [];
+    const terreno = (lon: number, lat: number) => {
+      const z = (lon - origen[0]) * 4000 + (lat - origen[1]) * 3000;
+      muestras.push(z);
+      return z;
+    };
+    const datos = construirEdificiosSimulados(
+      [cuadrado(0.0002, 0.0002, "012", 0, 0, 5)],
+      opciones(1993, 0.5, terreno),
+      "pendiente",
+    );
+    expect(datos.cantidadEdificios).toBe(1);
+    const minTerreno = Math.min(...muestras);
+    const maxTerreno = Math.max(...muestras);
+    let zMin = Infinity;
+    let zMax = -Infinity;
+    for (let i = 2; i < datos.positions.length; i += 3) {
+      zMin = Math.min(zMin, datos.positions[i]);
+      zMax = Math.max(zMax, datos.positions[i]);
+    }
+    expect(zMin).toBeCloseTo(minTerreno - PROFUNDIDAD_CIMENTACION_M, 4);
+    expect(zMax).toBeCloseTo(maxTerreno + MARGEN_APOYO_M + datos.alturaMax, 4);
+    expect(zMax).toBeGreaterThan(maxTerreno + datos.alturaMax);
   });
 
   it("soporta MultiPolygon, manzanas cóncavas y degeneradas", () => {

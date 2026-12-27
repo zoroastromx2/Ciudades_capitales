@@ -12,6 +12,7 @@ import type { Feature, FeaturePoligono, Posicion } from "./tipos";
 
 export const ALTURA_PISO_M = 3;
 export const PROFUNDIDAD_CIMENTACION_M = 1.5;
+export const MARGEN_APOYO_M = 0.1;
 
 export type EpocaEdificios = "colonial" | "tradicional" | "moderno" | "contemporaneo";
 
@@ -562,6 +563,64 @@ function agregarTechoDosAguas(
   }
 }
 
+function rangoElevacion(
+  muestras: PuntoLocal[],
+  origen: LonLat,
+  elevacionBase: (lon: number, lat: number) => number,
+): { min: number; max: number } | null {
+  let min = Infinity;
+  let max = -Infinity;
+  for (const [x, y] of muestras) {
+    const [lon, lat] = metrosLocalesALonLat(x, y, origen);
+    const z = elevacionBase(lon, lat);
+    if (!Number.isFinite(z)) continue;
+    if (z < min) min = z;
+    if (z > max) max = z;
+  }
+  return Number.isFinite(min) && Number.isFinite(max) ? { min, max } : null;
+}
+
+function muestrasApoyoLote(anillo: PuntoLocal[], rect: Lote["rect"]): PuntoLocal[] {
+  if (rect) {
+    // 5×5 dentro de la huella: el terreno es lineal por triángulos y las aristas
+    // del lote capturan los quiebres que lo cruzan.
+    const { u0, u1, v0, v1, ux, uy, vx, vy } = rect;
+    const lados = 4;
+    const muestras: PuntoLocal[] = [];
+    for (let iu = 0; iu <= lados; iu++) {
+      const u = u0 + ((u1 - u0) * iu) / lados;
+      for (let iv = 0; iv <= lados; iv++) {
+        const v = v0 + ((v1 - v0) * iv) / lados;
+        muestras.push([u * ux + v * vx, u * uy + v * vy]);
+      }
+    }
+    return muestras;
+  }
+  const muestras: PuntoLocal[] = [];
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (let i = 0; i < anillo.length; i++) {
+    const a = anillo[i];
+    const b = anillo[(i + 1) % anillo.length];
+    muestras.push(a, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]);
+    if (a[0] < minX) minX = a[0];
+    if (a[0] > maxX) maxX = a[0];
+    if (a[1] < minY) minY = a[1];
+    if (a[1] > maxY) maxY = a[1];
+  }
+  for (let ix = 0; ix <= 2; ix++) {
+    for (let iy = 0; iy <= 2; iy++) {
+      muestras.push([
+        minX + ((maxX - minX) * ix) / 2,
+        minY + ((maxY - minY) * iy) / 2,
+      ]);
+    }
+  }
+  return muestras;
+}
+
 function pisosPara(estilo: EstiloEpoca, hash: number, indiceLote: number, areaLote: number): number {
   const r = azar(hash, 30 + indiceLote * 7);
   const rango = estilo.maxPisos - estilo.minPisos + 1;
@@ -625,13 +684,17 @@ export function construirEdificiosSimulados(
               (centro[0] * lote.rect.uy + centro[1] * lote.rect.vy),
             ]
           : centro;
-        const [centroLon, centroLat] = metrosLocalesALonLat(
-          centroLocal[0],
-          centroLocal[1],
-          origen,
-        );
-        const baseBruta = opciones.elevacionBase ? opciones.elevacionBase(centroLon, centroLat) : 0;
-        const base = Number.isFinite(baseBruta) ? baseBruta : 0;
+        // La base se apoya en la cota más alta de la huella para que el terreno no
+        // atraviese muros/techos en pendientes; la cimentación baja hasta la más baja.
+        const rangoBase = opciones.elevacionBase
+          ? rangoElevacion(
+              muestrasApoyoLote(anillo, lote.rect),
+              origen,
+              opciones.elevacionBase,
+            )
+          : null;
+        const base = rangoBase ? rangoBase.max + MARGEN_APOYO_M : 0;
+        const baseMin = rangoBase ? rangoBase.min : 0;
 
         const pisos = pisosPara(estilo, hashBase, indiceLote + 1, dobleAreaLote / 2);
         const alturaParedes = pisos * alturaPiso;
@@ -650,7 +713,7 @@ export function construirEdificiosSimulados(
         const semillaEdificio = azar(hashBase, 500 + indiceLote * 19);
         const zFondo =
           alturaParedes > 0 && opciones.elevacionBase
-            ? base - PROFUNDIDAD_CIMENTACION_M * Math.min(1, factor)
+            ? baseMin - PROFUNDIDAD_CIMENTACION_M * Math.min(1, factor)
             : base;
         if (alturaParedes > 0) {
           const fachadaPared: Punto3 = [semillaEdificio, base, alturaParedes];
