@@ -2,9 +2,6 @@
   "name": "ciudades-capitales",
   "version": "2.0.0",
   "private": true,
-  "workspaces": [
-    "web"
-  ],
   "scripts": {
     "dev": "npm --prefix web run dev",
     "build": "npm --prefix web run build",
