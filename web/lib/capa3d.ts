@@ -18,6 +18,7 @@ export interface InfoCuadroEtiquetas {
   ancho: number;
   alto: number;
   zoom: number;
+  bearing: number;
   origenMercator: [number, number];
   escalaMercator: number;
 }
@@ -274,6 +275,7 @@ export class CapaManzanas3D implements CustomLayerInterface {
         ancho: this.map.getContainer().clientWidth,
         alto: this.map.getContainer().clientHeight,
         zoom: this.map.getZoom(),
+        bearing: this.map.getBearing(),
         origenMercator: this.origenMercator,
         escalaMercator: this.escalaMercator,
       });

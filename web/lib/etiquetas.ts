@@ -11,6 +11,7 @@ export interface EtiquetaDato {
   color: string;
   altura: number;
   rotacion: number;
+  giraConMapa: boolean;
   prioridad: number;
 }
 
@@ -24,12 +25,12 @@ const CAPAS_HIDROGRAFIA = new Set([
   "220", "221", "222", "224", "225", "22A", "230",
 ]);
 
+export function esCapaVialidad(layer: string): boolean {
+  return CAPAS_VIALIDAD.has(layer);
+}
+
 export function esCapaHorizontal(layer: string): boolean {
-  return (
-    CAPAS_VIALIDAD.has(layer) ||
-    CAPAS_HIDROGRAFIA.has(layer) ||
-    layer === "210"
-  );
+  return !CAPAS_VIALIDAD.has(layer) && (CAPAS_HIDROGRAFIA.has(layer) || layer === "210");
 }
 
 export interface OpcionesEtiquetas {
@@ -59,6 +60,13 @@ export function normalizarRotacion(angulo: unknown): number {
   return a === 0 ? 0 : -a;
 }
 
+export function normalizarOrientacion(angulo: number): number {
+  let a = ((angulo + 180) % 360 + 360) % 360 - 180;
+  if (a > 90) a -= 180;
+  else if (a <= -90) a += 180;
+  return a;
+}
+
 export function tamanoEtiqueta(altura: number, zoom: number, zoomRef: number): number {
   const base = Math.min(altura || 7, 18);
   return base * Math.min(1, Math.pow(2, zoom - zoomRef));
@@ -86,6 +94,7 @@ export function construirEtiquetas(features: Feature[], opciones: OpcionesEtique
     if (!texto) continue;
     const altura = Number(props.altura) || 7;
     const [localX, localY] = aMetrosLocales(lon, lat, origen);
+    const giraConMapa = esCapaVialidad(props.layer);
     etiquetas.push({
       texto,
       layer: props.layer,
@@ -95,6 +104,7 @@ export function construirEtiquetas(features: Feature[], opciones: OpcionesEtique
       color: paletaCapa(capa.color).etiqueta,
       altura,
       rotacion: esCapaHorizontal(props.layer) ? 0 : normalizarRotacion(props.angulo),
+      giraConMapa,
       prioridad: prioridadEtiqueta(altura, capa.color),
     });
   }

@@ -4,6 +4,8 @@ import {
   colocarEtiquetas,
   construirEtiquetas,
   esCapaHorizontal,
+  esCapaVialidad,
+  normalizarOrientacion,
   normalizarRotacion,
   prioridadEtiqueta,
   seTraslapan,
@@ -37,13 +39,32 @@ describe("etiquetas", () => {
     expect(normalizarRotacion(undefined)).toBe(0);
   });
 
-  it("marca como horizontales vialidad, hidrografía y ferrocarril", () => {
-    for (const layer of ["200", "201", "204", "20A", "20J", "101", "102", "112", "113", "221", "230", "210"]) {
+  it("separa vialidad (gira con el mapa) de hidrografía y ferrocarril (horizontales)", () => {
+    for (const layer of ["200", "201", "202", "203", "204", "205", "206", "208", "209", "20A", "20B", "20D", "20G", "20H", "20I", "20J"]) {
+      expect(esCapaVialidad(layer), layer).toBe(true);
+      expect(esCapaHorizontal(layer), layer).toBe(false);
+    }
+    for (const layer of ["100", "101", "102", "105", "112", "113", "115", "220", "221", "222", "224", "225", "22A", "230", "210"]) {
+      expect(esCapaVialidad(layer), layer).toBe(false);
       expect(esCapaHorizontal(layer), layer).toBe(true);
     }
     for (const layer of ["3A0", "503", "20K", "500", "50B"]) {
+      expect(esCapaVialidad(layer), layer).toBe(false);
       expect(esCapaHorizontal(layer), layer).toBe(false);
     }
+  });
+
+  it("normaliza la orientación efectiva para que el texto siga legible al girar", () => {
+    expect(normalizarOrientacion(0)).toBe(0);
+    expect(normalizarOrientacion(80)).toBe(80);
+    expect(normalizarOrientacion(90)).toBe(90);
+    expect(normalizarOrientacion(100)).toBe(-80);
+    expect(normalizarOrientacion(-100)).toBe(80);
+    expect(normalizarOrientacion(180)).toBe(0);
+    expect(normalizarOrientacion(-90)).toBe(90);
+    expect(normalizarOrientacion(270)).toBe(90);
+    expect(normalizarOrientacion(-270)).toBe(90);
+    expect(normalizarOrientacion(360)).toBe(0);
   });
 
   it("escala el tamaño con el zoom y topa la altura en 18", () => {
@@ -109,10 +130,11 @@ describe("etiquetas", () => {
     expect(etiquetas[0].color).toBe("#1d5e83");
     expect(etiquetas[0].layer).toBe("101");
     expect(etiquetas[0].rotacion).toBe(0);
+    expect(etiquetas[0].giraConMapa).toBe(false);
     expect(etiquetas[0].prioridad).toBe(73);
   });
 
-  it("deja horizontales vialidad, hidrografía y ferrocarril, y conserva el ángulo del resto", () => {
+  it("da ángulo y giro con el mapa a vialidad, horizontales a hidrografía/ferrocarril y conserva el resto", () => {
     const capas = new Map<string, CapaMeta>([
       ["200", capaCalle],
       ["101", capaRio],
@@ -120,7 +142,7 @@ describe("etiquetas", () => {
       ["503", capaBarrio],
     ]);
     const features: Feature[] = [
-      punto(origen[0], origen[1], { layer: "200", etiqueta: "C. DEL OBREGON", angulo: 450, altura: 7 }),
+      punto(origen[0], origen[1], { layer: "200", etiqueta: "C. DEL OBREGON", angulo: 100, altura: 7 }),
       punto(origen[0], origen[1], { layer: "101", etiqueta: "RIO SAN PEDRO", angulo: 100, altura: 7 }),
       punto(origen[0], origen[1], { layer: "210", etiqueta: "VIA", angulo: 60, altura: 7 }),
       punto(origen[0], origen[1], { layer: "503", etiqueta: "BARRIO DEL ENCINO", angulo: 100, altura: 12 }),
@@ -132,12 +154,16 @@ describe("etiquetas", () => {
       elevacion: () => 0,
     });
     const porLayer = new Map(etiquetas.map((e) => [e.layer, e]));
-    expect(porLayer.get("200")?.rotacion).toBe(0);
+    expect(porLayer.get("200")?.rotacion).toBe(80);
+    expect(porLayer.get("200")?.giraConMapa).toBe(true);
     expect(porLayer.get("101")?.rotacion).toBe(0);
+    expect(porLayer.get("101")?.giraConMapa).toBe(false);
     expect(porLayer.get("210")?.rotacion).toBe(0);
+    expect(porLayer.get("210")?.giraConMapa).toBe(false);
     expect(porLayer.get("503")?.rotacion).toBe(80);
-    const cajaCalle = cajaEtiqueta(10, 20, 80, 10, porLayer.get("200")!.rotacion);
-    expect(cajaCalle.minY).toBe(10);
-    expect(cajaCalle.maxY).toBe(20);
+    expect(porLayer.get("503")?.giraConMapa).toBe(false);
+    const cajaRio = cajaEtiqueta(10, 20, 80, 10, porLayer.get("101")!.rotacion);
+    expect(cajaRio.minY).toBe(10);
+    expect(cajaRio.maxY).toBe(20);
   });
 });

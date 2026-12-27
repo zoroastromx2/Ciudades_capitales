@@ -736,7 +736,15 @@ class TestNavegador(unittest.TestCase):
         s.esperar("document.getElementById('buscador-historico').value === ''")
         self.assertEqual(s.errores_js(), [])
 
-    def test_calles_e_hidrografia_horizontales(self):
+    def test_calles_siguen_angulo_y_giran_con_mapa(self):
+        def orientacion(angulo):
+            a = ((angulo + 180) % 360 + 360) % 360 - 180
+            if a > 90:
+                a -= 180
+            elif a <= -90:
+                a += 180
+            return a
+
         s = self.sesion
         s.esperar("document.getElementById('anio')?.textContent === '1575'", timeout=12)
         s.cambiar_valor("#slider", 8)
@@ -752,31 +760,43 @@ class TestNavegador(unittest.TestCase):
         s.esperar("document.querySelectorAll('#etiquetas-mapa .etiqueta-mapa[data-layer=\"200\"]').length > 0")
         s.esperar("document.querySelectorAll('#etiquetas-mapa .etiqueta-mapa[data-layer=\"101\"]').length > 0")
         s.esperar("document.querySelectorAll('#etiquetas-mapa .etiqueta-mapa[data-layer=\"210\"]').length > 0")
+        s.esperar("document.getElementById('mapa').dataset.bearing !== undefined")
 
         def estado_etiquetas():
             return s.eval(
                 """(() => {
-                  const sel = '#etiquetas-mapa .etiqueta-mapa[data-layer="200"],'
-                    + '#etiquetas-mapa .etiqueta-mapa[data-layer="101"],'
-                    + '#etiquetas-mapa .etiqueta-mapa[data-layer="210"]';
-                  const els = [...document.querySelectorAll(sel)];
+                  const els = [...document.querySelectorAll('#etiquetas-mapa .etiqueta-mapa')];
+                  const angulo = (t) => {
+                    const m = t.match(/rotate\\(([-0-9.]+)deg\\)/);
+                    return m ? parseFloat(m[1]) : 0;
+                  };
+                  const calles = els.filter(e => e.dataset.layer === '200');
+                  const rios = els.filter(e => e.dataset.layer === '101' || e.dataset.layer === '210');
                   return {
-                    total: els.length,
-                    conRotacion: els.filter(e => e.style.transform.includes('rotate(')).length,
-                    transformaciones: els.map(e => e.style.transform),
+                    bearing: parseFloat(document.getElementById('mapa').dataset.bearing),
+                    calles: calles.map(e => ({
+                      base: parseFloat(e.dataset.rotacionBase),
+                      angulo: angulo(e.style.transform),
+                      transform: e.style.transform,
+                    })),
+                    callesConRotacion: calles.filter(e => e.style.transform.includes('rotate(')).length,
+                    riosConRotacion: rios.filter(e => e.style.transform.includes('rotate(')).length,
+                    riosTotal: rios.length,
                   };
                 })()"""
             )
 
         antes = estado_etiquetas()
-        self.assertGreater(antes["total"], 0)
-        self.assertEqual(antes["conRotacion"], 0, "las etiquetas de vialidad/hidrografía deben ser horizontales")
-        self.assertTrue(
-            any("translate(" in t for t in antes["transformaciones"]),
-            "las etiquetas deben tener transformación de posición",
-        )
+        self.assertGreater(len(antes["calles"]), 0)
+        self.assertGreater(antes["callesConRotacion"], 0, "Calle debe conservar el ángulo de angulo")
+        self.assertGreater(antes["riosTotal"], 0)
+        self.assertEqual(antes["riosConRotacion"], 0, "hidrografía y ferrocarril deben ser horizontales")
+        for calle in antes["calles"]:
+            esperado = orientacion(calle["base"] - antes["bearing"])
+            self.assertAlmostEqual(calle["angulo"], esperado, delta=0.06)
+            self.assertLessEqual(abs(calle["angulo"]), 90.0001)
 
-        # Girar el mapa con arrastre derecho: se mueven las anclas pero no recuperan rotación
+        # Girar el mapa con arrastre derecho: las calles cambian de ángulo con el mapa
         r = s.eval(
             "(() => { const r = document.getElementById('mapa').getBoundingClientRect(); "
             "return [r.left, r.top, r.width, r.height]; })()"
@@ -795,8 +815,17 @@ class TestNavegador(unittest.TestCase):
         )
         s.pump(0.8)
         despues = estado_etiquetas()
-        self.assertEqual(despues["conRotacion"], 0, "al girar el mapa las calles/hidrografía no deben rotar")
-        self.assertNotEqual(antes["transformaciones"], despues["transformaciones"])
+        self.assertNotEqual(despues["bearing"], antes["bearing"])
+        self.assertEqual(despues["riosConRotacion"], 0)
+        self.assertNotEqual(
+            [c["angulo"] for c in antes["calles"]],
+            [c["angulo"] for c in despues["calles"]],
+            "las etiquetas de Calle deben girar con el mapa",
+        )
+        for calle in despues["calles"]:
+            esperado = orientacion(calle["base"] - despues["bearing"])
+            self.assertAlmostEqual(calle["angulo"], esperado, delta=0.06)
+            self.assertLessEqual(abs(calle["angulo"]), 90.0001, "el texto debe voltearse para seguir legible")
         self.assertEqual(s.errores_js(), [])
 
     def test_cambio_de_ciudad_a_baja_california(self):

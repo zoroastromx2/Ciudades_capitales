@@ -1,6 +1,6 @@
 # Spec Delta: etiquetas de vialidad, hidrografía y ferrocarril sin rotación al girar el mapa — V10
 
-Status: implemented
+Status: implemented (vialidad reemplazada por V11 `SPEC-calles-angulo-mapa.md`; hidrografía y ferrocarril siguen horizontales)
 
 ## Objetivo
 

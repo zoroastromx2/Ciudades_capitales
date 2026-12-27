@@ -9,6 +9,7 @@ import {
   cajaEtiqueta,
   colocarEtiquetas,
   construirEtiquetas,
+  normalizarOrientacion,
   tamanoEtiqueta,
   type CajaEtiqueta,
   type EtiquetaDato,
@@ -61,6 +62,7 @@ interface EtiquetaDom {
   el: HTMLSpanElement;
   x: number;
   y: number;
+  rotacion: number;
   colisionVisible: boolean;
 }
 
@@ -134,12 +136,15 @@ export default function Mapa3D({
   }, [onSeleccionarEdificio]);
 
   const actualizarEtiquetas = useCallback((info: InfoCuadroEtiquetas) => {
+    const { matrix, worldSize, ancho, alto, zoom, bearing, origenMercator, escalaMercator } = info;
+    if (contenedorRef.current) {
+      contenedorRef.current.dataset.bearing = bearing.toFixed(2);
+    }
     const lista = etiquetasRef.current;
     if (!lista.length) {
       colisionPendienteRef.current = false;
       return;
     }
-    const { matrix, worldSize, ancho, alto, zoom, origenMercator, escalaMercator } = info;
     const recolocar = colisionPendienteRef.current;
     for (const item of lista) {
       if (!recolocar && !item.colisionVisible) continue;
@@ -162,9 +167,11 @@ export default function Mapa3D({
       const y = (0.5 - cy / cw * 0.5) * alto;
       item.x = x;
       item.y = y;
-      const rotacion = item.dato.rotacion
-        ? ` rotate(${item.dato.rotacion}deg)`
-        : "";
+      const angulo = item.dato.giraConMapa
+        ? normalizarOrientacion(item.dato.rotacion - bearing)
+        : item.dato.rotacion;
+      item.rotacion = angulo;
+      const rotacion = angulo ? ` rotate(${angulo.toFixed(2)}deg)` : "";
       item.el.style.transform = `translate(${x.toFixed(2)}px, ${y.toFixed(2)}px)${rotacion} translateY(-100%)`;
       item.el.style.visibility = "visible";
       if (!recolocar) {
@@ -191,7 +198,7 @@ export default function Mapa3D({
       const w = item.el.offsetWidth;
       const h = item.el.offsetHeight;
       if (w <= 0 || h <= 0) continue;
-      candidatas[i].caja = cajaEtiqueta(item.x, item.y, w, h, item.dato.rotacion);
+      candidatas[i].caja = cajaEtiqueta(item.x, item.y, w, h, item.rotacion);
     }
     const visibles = colocarEtiquetas(candidatas);
     for (let i = 0; i < lista.length; i++) {
@@ -257,6 +264,7 @@ export default function Mapa3D({
       map.triggerRepaint();
     };
     map.on("moveend", marcarColision);
+    map.on("rotate", marcarColision);
     map.on("resize", marcarColision);
 
     map.on("load", () => {
@@ -525,10 +533,11 @@ export default function Mapa3D({
       const el = document.createElement("span");
       el.className = "etiqueta-mapa";
       el.dataset.layer = dato.layer;
+      el.dataset.rotacionBase = String(dato.rotacion);
       el.textContent = dato.texto;
       el.style.color = dato.color;
       contenedor.appendChild(el);
-      return { dato, el, x: Number.NaN, y: Number.NaN, colisionVisible: false };
+      return { dato, el, x: Number.NaN, y: Number.NaN, rotacion: dato.rotacion, colisionVisible: false };
     });
     etiquetasRef.current = lista;
     colisionPendienteRef.current = true;
