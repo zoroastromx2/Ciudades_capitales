@@ -7,7 +7,7 @@ const rootPadre = path.resolve(process.cwd(), "..");
 const usaBunRaiz = existsSync(path.join(rootPadre, "node_modules", ".bun"));
 
 const nextConfig: NextConfig = {
-  output: "export",
+  output: "standalone",
   trailingSlash: true,
   images: { unoptimized: true },
   basePath: basePath || undefined,
