@@ -3,16 +3,20 @@ import {
   BONO_PRIORIDAD_INSIGNIA,
   cajaEtiqueta,
   cajaEtiquetaInsignia,
+  claseJerarquiaEtiqueta,
   colocarEtiquetas,
   construirEtiquetas,
   esCapaHorizontal,
   esCapaVialidad,
+  esCapaVialidadMenor,
+  esCapaVialidadPrincipal,
   esPuntoInsignia,
   normalizarOrientacion,
   normalizarRotacion,
   prioridadEtiqueta,
   seTraslapan,
   tamanoEtiqueta,
+  tamanoEtiquetaLegible,
 } from "./etiquetas";
 import type { CapaMeta, Feature, FeatureProperties } from "./tipos";
 
@@ -244,5 +248,87 @@ describe("etiquetas", () => {
     const cajaRio = cajaEtiqueta(10, 20, 80, 10, porLayer.get("101")!.rotacion);
     expect(cajaRio.minY).toBe(10);
     expect(cajaRio.maxY).toBe(20);
+  });
+
+  it("clasifica la jerarquía de etiquetas para vialidad, hidrografía e insignias", () => {
+    for (const layer of ["201", "203", "204", "205", "206", "209"]) {
+      expect(esCapaVialidadPrincipal(layer), layer).toBe(true);
+      expect(esCapaVialidadMenor(layer), layer).toBe(false);
+      expect(claseJerarquiaEtiqueta(layer, false), layer).toBe("principal");
+    }
+    for (const layer of ["20A", "20H", "20I"]) {
+      expect(esCapaVialidadPrincipal(layer), layer).toBe(false);
+      expect(esCapaVialidadMenor(layer), layer).toBe(true);
+      expect(claseJerarquiaEtiqueta(layer, false), layer).toBe("menor");
+    }
+    expect(claseJerarquiaEtiqueta("200", false)).toBe("vialidad");
+    expect(claseJerarquiaEtiqueta("101", false)).toBe("hidrografia");
+    expect(claseJerarquiaEtiqueta("210", false)).toBe("hidrografia");
+    expect(claseJerarquiaEtiqueta("503", true)).toBe("insignia");
+    expect(claseJerarquiaEtiqueta("204", true)).toBe("insignia");
+    expect(claseJerarquiaEtiqueta("500", false)).toBe("otro");
+  });
+
+  it("calcula tamaños legibles por jerarquía y oculta vialidad menor en zoom lejano", () => {
+    const zoomRef = 12;
+    const tInsigniaLejos = tamanoEtiquetaLegible(7, zoomRef - 3, zoomRef, "insignia");
+    const tInsigniaCerca = tamanoEtiquetaLegible(7, zoomRef + 4, zoomRef, "insignia");
+    expect(tInsigniaLejos).toBeGreaterThanOrEqual(10.5);
+    expect(tInsigniaCerca).toBeLessThanOrEqual(12.5);
+    expect(tInsigniaCerca).toBeGreaterThanOrEqual(tInsigniaLejos);
+
+    const tPrincipal = tamanoEtiquetaLegible(7, zoomRef + 1, zoomRef, "principal");
+    const tVialidad = tamanoEtiquetaLegible(7, zoomRef + 1, zoomRef, "vialidad");
+    const tMenor = tamanoEtiquetaLegible(7, zoomRef + 1, zoomRef, "menor");
+    expect(tPrincipal).toBeGreaterThan(tVialidad);
+    expect(tVialidad).toBeGreaterThan(tMenor);
+
+    expect(tamanoEtiquetaLegible(7, zoomRef, zoomRef, "menor")).toBe(0);
+    expect(tamanoEtiquetaLegible(7, zoomRef + 0.4, zoomRef, "menor")).toBe(0);
+    expect(tamanoEtiquetaLegible(7, zoomRef + 0.5, zoomRef, "menor")).toBeGreaterThan(0);
+
+    expect(tamanoEtiquetaLegible(7, zoomRef + 1, zoomRef, "principal")).toBeGreaterThan(
+      tamanoEtiqueta(7, zoomRef + 1, zoomRef),
+    );
+  });
+
+  it("prioriza vialidad principal sobre calles y calles sobre vialidad menor, bajo insignias", () => {
+    const capas = new Map<string, CapaMeta>([
+      ["204", { layer: "204", nombre: "Avenida", color: "7" }],
+      ["200", capaCalle],
+      ["20I", { layer: "20I", nombre: "Cerrada", color: "7" }],
+      ["503", capaBarrio],
+    ]);
+    const features: Feature[] = [
+      punto(origen[0], origen[1], { layer: "204", etiqueta: "AV. PRINCIPAL", altura: 7 }),
+      punto(origen[0], origen[1], { layer: "200", etiqueta: "CALLE NORMAL", altura: 7 }),
+      punto(origen[0], origen[1], { layer: "20I", etiqueta: "CERRADA", altura: 7 }),
+      punto(origen[0], origen[1], { layer: "503", tabla: "R", etiqueta: "BARRIO", altura: 7 }),
+    ];
+    const etiquetas = construirEtiquetas(features, {
+      origen,
+      capasVisibles: new Set(["204", "200", "20I", "503"]),
+      capasPorLayer: capas,
+      elevacion: () => 0,
+    });
+    const porLayer = new Map(etiquetas.map((e) => [e.layer, e]));
+    expect(porLayer.get("503")!.prioridad).toBeGreaterThan(porLayer.get("204")!.prioridad);
+    expect(porLayer.get("204")!.prioridad).toBeGreaterThan(porLayer.get("200")!.prioridad);
+    expect(porLayer.get("200")!.prioridad).toBeGreaterThan(porLayer.get("20I")!.prioridad);
+  });
+
+  it("suprime etiquetas duplicadas cercanas cuando se indica distanciaDuplicadoPx", () => {
+    const c1 = cajaEtiqueta(0, 0, 60, 10, 0);
+    const c2 = cajaEtiqueta(80, 0, 60, 10, 0);
+    const c3 = cajaEtiqueta(250, 0, 60, 10, 0);
+    const candidatas = [
+      { prioridad: 100, texto: "BLVD. PRINCIPAL", caja: c1 },
+      { prioridad: 90, texto: "blvd. principal", caja: c2 },
+      { prioridad: 80, texto: "BLVD. PRINCIPAL", caja: c3 },
+    ];
+    // Sin umbral de duplicado todas caben porque no se traslapan
+    expect(colocarEtiquetas(candidatas)).toEqual([true, true, true]);
+    // Con umbral de 140px se suprime la segunda (a 80px) pero se mantiene la tercera (a 250px)
+    expect(colocarEtiquetas(candidatas, undefined, 140)).toEqual([true, false, true]);
   });
 });

@@ -8,12 +8,14 @@ import { rutaPublica } from "@/lib/datos";
 import {
   cajaEtiqueta,
   cajaEtiquetaInsignia,
+  claseJerarquiaEtiqueta,
   colocarEtiquetas,
   construirEtiquetas,
   normalizarOrientacion,
   OFFSET_INSIGNIA_Y,
-  tamanoEtiqueta,
+  tamanoEtiquetaLegible,
   type EtiquetaDato,
+  type JerarquiaEtiqueta,
 } from "@/lib/etiquetas";
 import {
   construirEdificiosSimulados,
@@ -80,9 +82,11 @@ interface Props {
 
 interface EtiquetaDom {
   dato: EtiquetaDato;
+  jerarquia: JerarquiaEtiqueta;
   el: HTMLSpanElement;
   x: number;
   y: number;
+  zActual: number;
   rotacion: number;
   ancho: number;
   alto: number;
@@ -150,7 +154,12 @@ export default function Mapa3D({
   const colisionPendienteRef = useRef(false);
   const zoomRefEtiquetasRef = useRef(0);
   const ultimoAnioAnimRef = useRef<string | null>(null);
+  const exageracionRef = useRef(exageracion);
   const [listo, setListo] = useState(0);
+
+  useEffect(() => {
+    exageracionRef.current = exageracion;
+  }, [exageracion]);
 
   useEffect(() => {
     mostrarBaseRef.current = mostrarMapaBase;
@@ -217,13 +226,21 @@ export default function Mapa3D({
       return;
     }
     const recolocar = colisionPendienteRef.current;
+    const pitchActual = mapRef.current?.getPitch() ?? 0;
+    const elevacionInsignia =
+      pitchActual > 1
+        ? Math.min(1, pitchActual / 55) * 18 * (exageracionRef.current / 0.1)
+        : 0;
     for (const item of lista) {
       if (!recolocar && !item.colisionVisible) continue;
       const nx = origenMercator[0] + item.dato.localX * escalaMercator;
       const ny = origenMercator[1] + item.dato.localY * escalaMercator;
       const wx = nx * worldSize;
       const wy = ny * worldSize;
-      const wz = item.dato.z;
+      const wz = item.dato.esInsignia
+        ? item.dato.z + elevacionInsignia
+        : item.dato.z;
+      item.zActual = wz;
       const cx = matrix[0] * wx + matrix[4] * wy + matrix[8] * wz + matrix[12];
       const cy = matrix[1] * wx + matrix[5] * wy + matrix[9] * wz + matrix[13];
       const cw = matrix[3] * wx + matrix[7] * wy + matrix[11] * wz + matrix[15];
@@ -256,7 +273,7 @@ export default function Mapa3D({
           capaRef.current?.estaOcluidaEtiqueta(
             item.dato.localX,
             item.dato.localY,
-            item.dato.z,
+            item.zActual,
             x,
             y,
             ancho,
@@ -276,14 +293,11 @@ export default function Mapa3D({
     const zoomRef = zoomRefEtiquetasRef.current;
     let hayQueMedir = false;
     for (const item of lista) {
-      const base = tamanoEtiqueta(item.dato.altura, zoom, zoomRef);
-      const px = item.dato.esInsignia
-        ? Math.max(10, Math.min(14, base + 5))
-        : base;
+      const px = tamanoEtiquetaLegible(item.dato.altura, zoom, zoomRef, item.jerarquia);
       const medible = px >= 0.5 && Number.isFinite(item.x);
       item.el.style.display = medible ? "" : "none";
       if (!medible) continue;
-      if (item.ancho <= 0 || item.alto <= 0 || item.fontPx !== px) {
+      if (item.ancho <= 0 || item.alto <= 0 || Math.abs(item.fontPx - px) > 0.05) {
         item.el.style.fontSize = `${px.toFixed(2)}px`;
         item.fontPx = px;
         hayQueMedir = true;
@@ -307,25 +321,29 @@ export default function Mapa3D({
           : null,
     }));
     const ocultas = new Array<boolean>(lista.length).fill(false);
-    const visibles = colocarEtiquetas(candidatas, (i) => {
-      const item = lista[i];
-      const oculta =
-        capaRef.current?.estaOcluidaEtiqueta(
-          item.dato.localX,
-          item.dato.localY,
-          item.dato.z,
-          item.x,
-          item.y,
-          ancho,
-          alto,
-          item.ancho,
-          item.alto,
-          item.rotacion,
-          item.dato.esInsignia,
-        ) ?? false;
-      ocultas[i] = oculta;
-      return oculta;
-    });
+    const visibles = colocarEtiquetas(
+      candidatas,
+      (i) => {
+        const item = lista[i];
+        const oculta =
+          capaRef.current?.estaOcluidaEtiqueta(
+            item.dato.localX,
+            item.dato.localY,
+            item.zActual,
+            item.x,
+            item.y,
+            ancho,
+            alto,
+            item.ancho,
+            item.alto,
+            item.rotacion,
+            item.dato.esInsignia,
+          ) ?? false;
+        ocultas[i] = oculta;
+        return oculta;
+      },
+      140,
+    );
     for (let i = 0; i < lista.length; i++) {
       const item = lista[i];
       const visible = !!candidatas[i].caja && visibles[i];
@@ -657,6 +675,7 @@ export default function Mapa3D({
         ultimoAnioAnimRef.current !== null && ultimoAnioAnimRef.current !== anio;
       ultimoAnioAnimRef.current = anio;
       capa.setDatos(edificios, animarTransicion && cambioAnio);
+      colisionPendienteRef.current = true;
       onSeleccionarEdificioRef.current(null);
       if (contenedorRef.current) {
         contenedorRef.current.dataset.edificios = String(edificios.cantidadEdificios);
@@ -718,26 +737,47 @@ export default function Mapa3D({
       ? construirEtiquetas(datos.features, { origen, capasVisibles, capasPorLayer, elevacion })
       : [];
     const lista: EtiquetaDom[] = etiquetasDatos.map((dato) => {
+      const jerarquia = claseJerarquiaEtiqueta(dato.layer, dato.esInsignia);
       const el = document.createElement("span");
       el.className = dato.esInsignia
         ? "etiqueta-mapa etiqueta-insignia"
-        : "etiqueta-mapa";
+        : `etiqueta-mapa etiqueta-${jerarquia}`;
       el.dataset.layer = dato.layer;
       el.dataset.tipo = dato.esInsignia ? "insignia" : "texto";
+      el.dataset.jerarquia = jerarquia;
       el.dataset.rotacionBase = String(dato.rotacion);
       el.dataset.oculta = "0";
-      el.textContent = dato.texto;
+      el.title = dato.texto;
       if (dato.esInsignia) {
+        const textoEl = document.createElement("span");
+        textoEl.className = "etiqueta-insignia-texto";
+        textoEl.textContent = dato.texto;
+        el.appendChild(textoEl);
         el.style.setProperty("--acento-etiqueta", dato.color);
+        el.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          const map = mapRef.current;
+          if (!map) return;
+          const [lon, lat] = metrosLocalesALonLat(dato.localX, dato.localY, origen);
+          map.flyTo({
+            center: [lon, lat],
+            zoom: Math.max(map.getZoom(), 16.2),
+            duration: 750,
+            essential: true,
+          });
+        });
       } else {
+        el.textContent = dato.texto;
         el.style.color = dato.color;
       }
       contenedor.appendChild(el);
       return {
         dato,
+        jerarquia,
         el,
         x: Number.NaN,
         y: Number.NaN,
+        zActual: dato.z,
         rotacion: dato.rotacion,
         ancho: 0,
         alto: 0,

@@ -87,15 +87,25 @@ export function exportarMapaPng({
       ctx.textBaseline = "middle";
       if (esInsignia) {
         const padX = 8 * escalaX;
-        const w = ctx.measureText(texto).width + padX * 2;
+        const maxW = 196 * escalaX;
+        const w = Math.min(maxW, eRect.width * escalaX || ctx.measureText(texto).width + padX * 2);
         const h = eRect.height * escalaY;
-        const r = Math.min(7 * escalaX, h / 2);
+        const r = Math.min(6 * escalaX, h / 2);
+        const acento = estilo.getPropertyValue("--acento-etiqueta").trim() || "#b5532f";
         ctx.fillStyle = oscuro ? "rgba(239, 232, 218, 0.94)" : "rgba(31, 35, 38, 0.92)";
         ctx.beginPath();
         ctx.roundRect(-w / 2, -h / 2, w, h, r);
         ctx.fill();
+        ctx.save();
+        ctx.clip();
+        ctx.fillStyle = acento;
+        ctx.fillRect(-w / 2, -h / 2, Math.max(2, 3 * escalaX), h);
+        ctx.beginPath();
+        ctx.rect(-w / 2 + 4 * escalaX, -h / 2, Math.max(0, w - 8 * escalaX), h);
+        ctx.clip();
         ctx.fillStyle = oscuro ? "#1a1511" : "#ffffff";
-        ctx.fillText(texto, 0, 0);
+        ctx.fillText(texto, 0, 0, Math.max(10, w - padX * 1.6));
+        ctx.restore();
       } else {
         ctx.lineWidth = Math.max(2, 3 * escalaX);
         ctx.strokeStyle = oscuro ? "rgba(20, 17, 14, 0.9)" : "rgba(255, 255, 255, 0.92)";

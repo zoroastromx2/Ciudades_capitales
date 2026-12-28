@@ -664,20 +664,47 @@ input:focus-visible {
 }
 
 .etiqueta-mapa {
+  -webkit-font-smoothing: antialiased;
   font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
-  font-size: 7px;
+  font-size: 8px;
   font-weight: 600;
   left: 0;
-  line-height: 1;
+  letter-spacing: 0.015em;
+  line-height: 1.05;
   position: absolute;
   text-shadow:
-    0 0 2px var(--etiqueta-halo),
-    0 0 4px var(--etiqueta-halo-suave);
+    -1px -1px 0 var(--etiqueta-halo),
+     1px -1px 0 var(--etiqueta-halo),
+    -1px  1px 0 var(--etiqueta-halo),
+     1px  1px 0 var(--etiqueta-halo),
+     0   -1px 0 var(--etiqueta-halo),
+     0    1px 0 var(--etiqueta-halo),
+    -1px  0   0 var(--etiqueta-halo),
+     1px  0   0 var(--etiqueta-halo),
+     0    0   4px var(--etiqueta-halo-suave);
   top: 0;
   transform-origin: 0 0;
   user-select: none;
   white-space: nowrap;
   will-change: transform;
+  z-index: 1;
+}
+
+.etiqueta-principal {
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  z-index: 2;
+}
+
+.etiqueta-menor {
+  font-weight: 500;
+  opacity: 0.88;
+}
+
+.etiqueta-hidrografia {
+  font-style: italic;
+  font-weight: 600;
+  letter-spacing: 0.04em;
 }
 
 :root[data-theme="dark"] .etiqueta-mapa:not(.etiqueta-insignia) {
@@ -685,43 +712,83 @@ input:focus-visible {
 }
 
 .etiqueta-insignia {
-  background: rgba(31, 35, 38, 0.94);
-  border-radius: 7px;
-  box-shadow: 0 2px 6px rgba(20, 16, 12, 0.35);
+  backdrop-filter: blur(4px);
+  background: rgba(31, 35, 38, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-left: 3px solid var(--acento-etiqueta, var(--acento));
+  border-radius: 6px;
+  box-shadow: 0 3px 10px rgba(20, 16, 12, 0.36);
   color: #fff;
+  cursor: pointer;
   display: block;
   font-weight: 700;
+  letter-spacing: 0.02em;
   line-height: 1.2;
-  padding: 4px 9px;
+  overflow: visible;
+  padding: 4px 8px 4px 7px;
+  pointer-events: auto;
   text-shadow: none;
+  transition: box-shadow 140ms ease, background-color 140ms ease;
+  z-index: 4;
+}
+
+.etiqueta-insignia-texto {
+  display: block;
+  max-width: 184px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.etiqueta-insignia:hover {
+  background: rgba(24, 27, 30, 0.98);
+  box-shadow: 0 5px 16px rgba(20, 16, 12, 0.48);
+  z-index: 20;
+}
+
+.etiqueta-insignia:hover .etiqueta-insignia-texto {
+  max-width: 340px;
 }
 
 :root[data-theme="dark"] .etiqueta-insignia {
-  background: rgba(239, 232, 218, 0.95);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.55);
+  background: rgba(239, 232, 218, 0.94);
+  border-color: rgba(26, 21, 17, 0.16);
+  border-left-color: var(--acento-etiqueta, var(--acento));
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.56);
   color: #1a1511;
 }
 
+:root[data-theme="dark"] .etiqueta-insignia:hover {
+  background: rgba(248, 243, 232, 0.98);
+}
+
 .etiqueta-insignia::before {
-  background: rgba(255, 255, 255, 0.9);
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: 0 0 2px rgba(0, 0, 0, 0.4);
   content: "";
   height: 12px;
   left: 50%;
+  pointer-events: none;
   position: absolute;
   top: 100%;
   transform: translateX(-50%);
-  width: 1px;
+  width: 1.5px;
+}
+
+:root[data-theme="dark"] .etiqueta-insignia::before {
+  background: rgba(239, 232, 218, 0.88);
 }
 
 .etiqueta-insignia::after {
   background: var(--acento-etiqueta, var(--acento));
   border: 2px solid #fff;
   border-radius: 50%;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
   box-sizing: border-box;
   content: "";
   height: 8px;
   left: 50%;
+  pointer-events: none;
   position: absolute;
   top: calc(100% + 12px);
   transform: translate(-50%, -50%);
