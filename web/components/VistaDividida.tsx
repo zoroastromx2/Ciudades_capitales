@@ -166,7 +166,7 @@ export default function VistaDividida({
           "raster-fade-duration": 0,
         },
       });
-      const capa = new CapaManzanas3D();
+      const capa = new CapaManzanas3D({ animarAgua: false });
       capaRef.current = capa;
       capa.setTema(temaRef.current);
       map.addLayer(capa);

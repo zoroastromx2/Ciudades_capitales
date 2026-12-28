@@ -58,6 +58,8 @@ function subdividirTriangulo(
 export interface GeometriaCapas {
   positions: Float32Array;
   colors: Float32Array;
+  agua?: Float32Array;
+  flujo?: Float32Array;
 }
 
 export interface DatosCapasVectoriales {
@@ -65,6 +67,7 @@ export interface DatosCapasVectoriales {
   lineas: GeometriaCapas | null;
   origenMercator: [number, number];
   escalaMercator: number;
+  tieneAgua: boolean;
 }
 
 export interface OpcionesCapasVectoriales {
@@ -87,6 +90,8 @@ function lineasDeFeature(feature: Feature): Posicion[][] {
 function agregarLineaSubdividida(
   posLinea: number[],
   colLinea: number[],
+  aguaLinea: number[] | null,
+  flujoLinea: number[] | null,
   lon1: number,
   lat1: number,
   lon2: number,
@@ -95,27 +100,40 @@ function agregarLineaSubdividida(
   origen: LonLat,
   elevacion: (lon: number, lat: number) => number,
   zOffset: number,
+  esAgua: boolean,
+  flujoInicio: number,
   profundidad = 0,
-): void {
+): number {
   const [x1, y1] = aMetrosLocales(lon1, lat1, origen);
   const [x2, y2] = aMetrosLocales(lon2, lat2, origen);
-  if (Math.hypot(x2 - x1, y2 - y1) > LADO_MAX_LLENADO_M && profundidad < 8) {
+  const distancia = Math.hypot(x2 - x1, y2 - y1);
+  if (distancia > LADO_MAX_LLENADO_M && profundidad < 8) {
     const lonMedio = (lon1 + lon2) / 2;
     const latMedio = (lat1 + lat2) / 2;
-    agregarLineaSubdividida(
-      posLinea, colLinea, lon1, lat1, lonMedio, latMedio,
-      color, origen, elevacion, zOffset, profundidad + 1,
+    const finPrimera = agregarLineaSubdividida(
+      posLinea, colLinea, aguaLinea, flujoLinea,
+      lon1, lat1, lonMedio, latMedio,
+      color, origen, elevacion, zOffset,
+      esAgua, flujoInicio, profundidad + 1,
     );
-    agregarLineaSubdividida(
-      posLinea, colLinea, lonMedio, latMedio, lon2, lat2,
-      color, origen, elevacion, zOffset, profundidad + 1,
+    return agregarLineaSubdividida(
+      posLinea, colLinea, aguaLinea, flujoLinea,
+      lonMedio, latMedio, lon2, lat2,
+      color, origen, elevacion, zOffset,
+      esAgua, finPrimera, profundidad + 1,
     );
-    return;
   }
   const z1 = elevacion(lon1, lat1) + zOffset;
   const z2 = elevacion(lon2, lat2) + zOffset;
   posLinea.push(x1, y1, z1, x2, y2, z2);
   colLinea.push(color.r, color.g, color.b, color.r, color.g, color.b);
+  const marcaAgua = esAgua ? 1 : 0;
+  aguaLinea?.push(marcaAgua, marcaAgua);
+  const fin = flujoInicio + distancia;
+  if (flujoLinea) {
+    flujoLinea.push(esAgua ? flujoInicio : 0, esAgua ? fin : 0);
+  }
+  return fin;
 }
 
 function agregarPoligono(
@@ -128,8 +146,12 @@ function agregarPoligono(
   colorBorde: Color,
   posRelleno: number[],
   colRelleno: number[],
+  aguaRelleno: number[] | null,
   posLinea: number[],
   colLinea: number[],
+  aguaLinea: number[] | null,
+  flujoLinea: number[] | null,
+  esAgua: boolean,
 ): void {
   const anillos = poligono.map(anilloAbierto).filter((a) => a.length >= 3);
   if (!anillos.length) return;
@@ -167,6 +189,7 @@ function agregarPoligono(
         elevacion(punto.lon, punto.lat) + zRelleno,
       );
       colRelleno.push(colorRelleno.r, colorRelleno.g, colorRelleno.b);
+      aguaRelleno?.push(esAgua ? 1 : 0);
     }
   }
   for (const anillo of anillos) {
@@ -174,8 +197,10 @@ function agregarPoligono(
       const [lon1, lat1] = anillo[i];
       const [lon2, lat2] = anillo[(i + 1) % anillo.length];
       agregarLineaSubdividida(
-        posLinea, colLinea, lon1, lat1, lon2, lat2,
+        posLinea, colLinea, aguaLinea, flujoLinea,
+        lon1, lat1, lon2, lat2,
         colorBorde, origen, elevacion, zLinea,
+        false, 0,
       );
     }
   }
@@ -188,8 +213,12 @@ export function construirCapasVectoriales(
   const { origen, capasVisibles, capasPorLayer, elevacion } = opciones;
   const posRelleno: number[] = [];
   const colRelleno: number[] = [];
+  const aguaRelleno: number[] = [];
   const posLinea: number[] = [];
   const colLinea: number[] = [];
+  const aguaLinea: number[] = [];
+  const flujoLinea: number[] = [];
+  let tieneAgua = false;
 
   const colorRelleno = new Map<string, Color>();
   const colorBorde = new Map<string, Color>();
@@ -202,6 +231,7 @@ export function construirCapasVectoriales(
     const capa = capasPorLayer.get(layer);
     if (!capa) continue;
     const p = paletaCapa(capa.color);
+    const esAgua = capa.color === "5";
 
     const poligonos = poligonosDeFeature(feature);
     if (poligonos.length) {
@@ -211,14 +241,18 @@ export function construirCapasVectoriales(
       colorRelleno.set(layer, cRelleno);
       const cBorde = colorBorde.get(layer) ?? new Color(p.borde);
       colorBorde.set(layer, cBorde);
+      const rellenoAntes = posRelleno.length;
       for (const poligono of poligonos) {
         agregarPoligono(
           poligono, origen, elevacion,
           DESPLAZAMIENTO_LLENADO_M, DESPLAZAMIENTO_LINEA_M,
           cRelleno, cBorde,
-          posRelleno, colRelleno, posLinea, colLinea,
+          posRelleno, colRelleno, aguaRelleno,
+          posLinea, colLinea, aguaLinea, flujoLinea,
+          esAgua,
         );
       }
+      if (esAgua && posRelleno.length > rellenoAntes) tieneAgua = true;
       continue;
     }
 
@@ -228,17 +262,22 @@ export function construirCapasVectoriales(
         colorLinea.get(layer) ??
         new Color(colorLineaCapa(layer, capa.color));
       colorLinea.set(layer, cLinea);
+      const lineaAntes = posLinea.length;
       for (const linea of lineas) {
         if (linea.length < 2) continue;
+        let flujo = 0;
         for (let i = 0; i < linea.length - 1; i++) {
           const [lon1, lat1] = linea[i];
           const [lon2, lat2] = linea[i + 1];
-          agregarLineaSubdividida(
-            posLinea, colLinea, lon1, lat1, lon2, lat2,
+          flujo = agregarLineaSubdividida(
+            posLinea, colLinea, aguaLinea, flujoLinea,
+            lon1, lat1, lon2, lat2,
             cLinea, origen, elevacion, DESPLAZAMIENTO_LINEA_M,
+            esAgua, flujo,
           );
         }
       }
+      if (esAgua && posLinea.length > lineaAntes) tieneAgua = true;
     }
   }
 
@@ -248,16 +287,20 @@ export function construirCapasVectoriales(
       ? {
           positions: new Float32Array(posRelleno),
           colors: new Float32Array(colRelleno),
+          agua: new Float32Array(aguaRelleno),
         }
       : null,
     lineas: posLinea.length
       ? {
           positions: new Float32Array(posLinea),
           colors: new Float32Array(colLinea),
+          agua: new Float32Array(aguaLinea),
+          flujo: new Float32Array(flujoLinea),
         }
       : null,
     origenMercator: [ox, oy],
     escalaMercator: metrosAMercator(origen[1]),
+    tieneAgua,
   };
 }
 
@@ -292,7 +335,9 @@ export function construirHuellaFantasma(
         poligono, origen, elevacion,
         DESPLAZAMIENTO_LLENADO_M + 0.8, DESPLAZAMIENTO_LINEA_M + 1.2,
         cRelleno, cBorde,
-        posRelleno, colRelleno, posLinea, colLinea,
+        posRelleno, colRelleno, null,
+        posLinea, colLinea, null, null,
+        false,
       );
     }
   }
@@ -313,5 +358,6 @@ export function construirHuellaFantasma(
       : null,
     origenMercator: [ox, oy],
     escalaMercator: metrosAMercator(origen[1]),
+    tieneAgua: false,
   };
 }

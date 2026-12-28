@@ -1260,6 +1260,34 @@ class TestNavegador(unittest.TestCase):
         )
         self.assertEqual(s.errores_js(), [])
 
+    def test_animacion_agua_mapa_principal(self):
+        s = self.sesion
+        s.esperar("document.getElementById('anio')?.textContent === '1575'", timeout=12)
+        s.esperar("Number(document.getElementById('mapa').dataset.edificios) > 0")
+        self.assertEqual(s.eval("document.getElementById('mapa').dataset.aguaAnimada"), "0")
+        s.eval("document.getElementById('btn-capas').click()")
+        s.esperar("document.getElementById('panel-capas').hidden === false")
+        s.eval("document.getElementById('capa-100').click()")
+        s.esperar("document.getElementById('capa-100').checked")
+        s.esperar("document.getElementById('mapa').dataset.aguaAnimada === '1'")
+        s.eval("document.getElementById('capa-100').click()")
+        s.esperar("!document.getElementById('capa-100').checked")
+        s.esperar("document.getElementById('mapa').dataset.aguaAnimada === '0'")
+        s.eval("document.getElementById('capa-100').click()")
+        s.esperar("document.getElementById('mapa').dataset.aguaAnimada === '1'")
+        s.pulsar_tecla("Escape")
+        s.esperar("document.getElementById('panel-capas').hidden === true")
+
+        s.eval("document.getElementById('btn-comparar').click()")
+        s.esperar("document.getElementById('panel-comparar') !== null")
+        s.eval("document.getElementById('btn-vista-dividida').click()")
+        s.esperar("document.querySelector('.vista-dividida') !== null")
+        s.esperar("document.querySelectorAll('canvas.maplibregl-canvas').length === 2", timeout=12)
+        s.esperar("document.querySelectorAll('.vista-dividida-mapa canvas').length === 1", timeout=12)
+        s.pump(0.4)
+        self.assertEqual(s.eval("document.getElementById('mapa').dataset.aguaAnimada"), "1")
+        self.assertEqual(s.errores_js(), [])
+
     def test_sin_webgl_muestra_aviso(self):
         s = SesionNavegador(self.servidor.url, ("--disable-webgl", "--disable-webgl2"))
         try:

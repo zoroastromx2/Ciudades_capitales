@@ -81,6 +81,51 @@ describe("construirCapasVectoriales", () => {
     expect(datos.rellenos!.colors[2]).toBeCloseTo(color.b, 6);
   });
 
+  it("marca agua y flujo en líneas de capas color 5 y los omite en otras capas", () => {
+    const agua = construirCapasVectoriales([linea("100")], {
+      origen,
+      capasVisibles: new Set(["100"]),
+      capasPorLayer: capas,
+      elevacion: () => 0,
+    });
+    expect(agua.tieneAgua).toBe(true);
+    expect(agua.lineas).not.toBeNull();
+    const vertices = agua.lineas!.positions.length / 3;
+    expect(agua.lineas!.agua!.length).toBe(vertices);
+    expect(agua.lineas!.flujo!.length).toBe(vertices);
+    expect(Array.from(agua.lineas!.agua!).every((v) => v === 1)).toBe(true);
+    const flujo = agua.lineas!.flujo!;
+    expect(flujo[0]).toBe(0);
+    for (let i = 0; i < flujo.length; i += 2) {
+      expect(flujo[i + 1]).toBeGreaterThan(flujo[i]);
+      if (i > 0) expect(flujo[i]).toBeCloseTo(flujo[i - 1], 6);
+    }
+
+    const otra = construirCapasVectoriales([linea("210")], {
+      origen,
+      capasVisibles: new Set(["210"]),
+      capasPorLayer: capas,
+      elevacion: () => 0,
+    });
+    expect(otra.tieneAgua).toBe(false);
+    expect(Array.from(otra.lineas!.agua!).every((v) => v === 0)).toBe(true);
+    expect(Array.from(otra.lineas!.flujo!).every((v) => v === 0)).toBe(true);
+  });
+
+  it("marca solo el relleno de polígonos de agua y no su borde", () => {
+    const agua = construirCapasVectoriales([poligono("100")], {
+      origen,
+      capasVisibles: new Set(["100"]),
+      capasPorLayer: capas,
+      elevacion: () => 0,
+    });
+    expect(agua.tieneAgua).toBe(true);
+    expect(agua.rellenos!.agua!.length).toBe(agua.rellenos!.positions.length / 3);
+    expect(Array.from(agua.rellenos!.agua!).every((v) => v === 1)).toBe(true);
+    expect(Array.from(agua.lineas!.agua!).every((v) => v === 0)).toBe(true);
+    expect(Array.from(agua.lineas!.flujo!).every((v) => v === 0)).toBe(true);
+  });
+
   it("omite los polígonos de manzana (012) pero conserva sus líneas", () => {
     const datos = construirCapasVectoriales([poligono("012"), linea("012")], {
       origen,

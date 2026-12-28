@@ -472,9 +472,12 @@ export default function Mapa3D({
         },
       });
 
-      const capa = new CapaManzanas3D();
+      const capa = new CapaManzanas3D({ animarAgua: true });
       capaRef.current = capa;
       capa.alRenderizar = actualizarEtiquetas;
+      capa.alCambiarAguaAnimada = (activa) => {
+        contenedor.dataset.aguaAnimada = activa ? "1" : "0";
+      };
       capa.alFallarTextura = () => {
         contenedor.dataset.terreno = "oculto";
         onFalloRelieveRef.current();
@@ -484,6 +487,7 @@ export default function Mapa3D({
       zoomRefEtiquetasRef.current = map.getZoom();
       listoRef.current = true;
       contenedor.dataset.pitch = "0.0";
+      contenedor.dataset.aguaAnimada = "0";
       setListo((v) => v + 1);
     });
 

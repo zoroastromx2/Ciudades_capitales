@@ -61,6 +61,82 @@ function mejorarFachadas(
   material.customProgramCacheKey = () => "sihca-fachadas-v2";
 }
 
+const INTERVALO_AGUA_MS = 1000 / 18;
+
+interface UniformesAgua {
+  tiempo: { value: number };
+  activo: { value: number };
+}
+
+function mejorarLineasAgua(
+  material: THREE.LineBasicMaterial,
+  uniformes: UniformesAgua,
+): void {
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uTiempoAgua = uniformes.tiempo;
+    shader.uniforms.uAguaActiva = uniformes.activo;
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        "#include <common>",
+        "#include <common>\nattribute float aAgua;\nattribute float aFlujo;\nvarying float vAgua;\nvarying float vFlujo;",
+      )
+      .replace(
+        "#include <begin_vertex>",
+        "#include <begin_vertex>\nvAgua = aAgua;\nvFlujo = aFlujo;",
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        "#include <common>",
+        "#include <common>\nvarying float vAgua;\nvarying float vFlujo;\nuniform float uTiempoAgua;\nuniform float uAguaActiva;",
+      )
+      .replace(
+        "#include <color_fragment>",
+        `#include <color_fragment>
+if (uAguaActiva > 0.5 && vAgua > 0.5) {
+  float fase = fract(vFlujo / 72.0 - uTiempoAgua * 0.22);
+  float destello = smoothstep(0.0, 0.08, fase) * (1.0 - smoothstep(0.18, 0.4, fase));
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.74, 0.92, 1.0), destello * 0.75);
+}`,
+      );
+  };
+  material.customProgramCacheKey = () => "sihca-agua-lineas-v1";
+}
+
+function mejorarRellenosAgua(
+  material: THREE.MeshBasicMaterial,
+  uniformes: UniformesAgua,
+): void {
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uTiempoAgua = uniformes.tiempo;
+    shader.uniforms.uAguaActiva = uniformes.activo;
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        "#include <common>",
+        "#include <common>\nattribute float aAgua;\nvarying float vAgua;\nvarying vec2 vPosicionAgua;",
+      )
+      .replace(
+        "#include <begin_vertex>",
+        "#include <begin_vertex>\nvAgua = aAgua;\nvPosicionAgua = position.xy;",
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        "#include <common>",
+        "#include <common>\nvarying float vAgua;\nvarying vec2 vPosicionAgua;\nuniform float uTiempoAgua;\nuniform float uAguaActiva;",
+      )
+      .replace(
+        "#include <color_fragment>",
+        `#include <color_fragment>
+if (uAguaActiva > 0.5 && vAgua > 0.5) {
+  float onda = sin(vPosicionAgua.x * 0.075 + vPosicionAgua.y * 0.048 - uTiempoAgua * 0.7)
+             + sin(vPosicionAgua.y * 0.061 - vPosicionAgua.x * 0.034 - uTiempoAgua * 0.5);
+  float brillo = smoothstep(-1.2, 1.6, onda) * 0.18;
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.74, 0.92, 1.0), brillo);
+}`,
+      );
+  };
+  material.customProgramCacheKey = () => "sihca-agua-rellenos-v1";
+}
+
 export class CapaManzanas3D implements CustomLayerInterface {
   readonly id = "manzanas-3d";
   readonly type = "custom" as const;
@@ -115,7 +191,20 @@ export class CapaManzanas3D implements CustomLayerInterface {
   private transicionDuracion = 0;
   private escalaTransicion = 1;
   private transicionActiva = false;
+  private readonly animarAgua: boolean;
+  private readonly uniformesAgua: UniformesAgua = {
+    tiempo: { value: 0 },
+    activo: { value: 0 },
+  };
+  private bucleAguaId?: number;
+  private tiempoAgua = 0;
+  private ultimoCuadroAgua = 0;
+  private aguaAnimada = false;
+  private hayAgua = false;
+  private movimientoReducido = false;
+  private mediaMovimiento?: MediaQueryList;
   alRenderizar?: (info: InfoCuadroEtiquetas) => void;
+  alCambiarAguaAnimada?: (activa: boolean) => void;
   alFallarTextura?: (url: string) => void;
   alCargarTextura?: () => void;
   private texturaTerreno?: THREE.Texture;
@@ -136,6 +225,82 @@ export class CapaManzanas3D implements CustomLayerInterface {
     this.moviendo = false;
     this.map?.triggerRepaint();
   };
+  private readonly alCambiarVisibilidadAgua = () => {
+    if (!this.animarAgua) return;
+    this.actualizarBucleAgua();
+    if (this.debeAnimarAgua()) this.map?.triggerRepaint();
+  };
+  private readonly alCambiarPreferenciaMovimiento = () => {
+    this.movimientoReducido = !!this.mediaMovimiento?.matches;
+    this.actualizarBucleAgua();
+    this.map?.triggerRepaint();
+  };
+  private readonly pasoBucleAgua = (ahora: number): void => {
+    this.bucleAguaId = undefined;
+    if (!this.debeAnimarAgua()) {
+      this.actualizarBucleAgua();
+      return;
+    }
+    if (!this.ultimoCuadroAgua) {
+      this.ultimoCuadroAgua = ahora;
+    } else if (ahora - this.ultimoCuadroAgua >= INTERVALO_AGUA_MS) {
+      const delta = Math.min(0.25, (ahora - this.ultimoCuadroAgua) / 1000);
+      this.ultimoCuadroAgua = ahora;
+      this.tiempoAgua += delta;
+      this.uniformesAgua.tiempo.value = this.tiempoAgua;
+      this.map?.triggerRepaint();
+    }
+    if (this.debeAnimarAgua()) {
+      this.bucleAguaId = window.requestAnimationFrame(this.pasoBucleAgua);
+    } else {
+      this.actualizarBucleAgua();
+    }
+  };
+
+  constructor(opciones?: { animarAgua?: boolean }) {
+    this.animarAgua = opciones?.animarAgua ?? false;
+  }
+
+  private debeAnimarAgua(): boolean {
+    return (
+      this.animarAgua &&
+      this.hayAgua &&
+      !this.movimientoReducido &&
+      !!this.map &&
+      typeof window !== "undefined" &&
+      typeof document !== "undefined" &&
+      !document.hidden
+    );
+  }
+
+  private actualizarBucleAgua(): void {
+    if (!this.animarAgua) return;
+    this.uniformesAgua.activo.value =
+      this.hayAgua && !this.movimientoReducido ? 1 : 0;
+    if (this.debeAnimarAgua()) {
+      if (!this.aguaAnimada) {
+        this.aguaAnimada = true;
+        this.alCambiarAguaAnimada?.(true);
+      }
+      if (this.bucleAguaId === undefined) {
+        this.ultimoCuadroAgua = 0;
+        this.bucleAguaId = window.requestAnimationFrame(this.pasoBucleAgua);
+      }
+    } else {
+      this.detenerBucleAgua();
+    }
+  }
+
+  private detenerBucleAgua(): void {
+    if (this.bucleAguaId !== undefined) {
+      window.cancelAnimationFrame(this.bucleAguaId);
+      this.bucleAguaId = undefined;
+    }
+    if (this.aguaAnimada) {
+      this.aguaAnimada = false;
+      this.alCambiarAguaAnimada?.(false);
+    }
+  }
 
   onAdd(map: MapLibreMap, gl: WebGL2RenderingContext): void {
     this.map = map;
@@ -147,6 +312,13 @@ export class CapaManzanas3D implements CustomLayerInterface {
     this.uniformesFachada = crearUniformesFachada();
     map.on("movestart", this.alIniciarMovimiento);
     map.on("moveend", this.alTerminarMovimiento);
+    if (this.animarAgua && typeof window !== "undefined") {
+      const media = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+      this.mediaMovimiento = media;
+      this.movimientoReducido = !!media?.matches;
+      media?.addEventListener("change", this.alCambiarPreferenciaMovimiento);
+      document.addEventListener("visibilitychange", this.alCambiarVisibilidadAgua);
+    }
 
     const ambiente = new THREE.AmbientLight(0xfff8ec, 1.15);
     this.ambiente = ambiente;
@@ -236,6 +408,9 @@ export class CapaManzanas3D implements CustomLayerInterface {
       side: THREE.DoubleSide,
       toneMapped: false,
     });
+    if (this.animarAgua) {
+      mejorarRellenosAgua(this.materialRellenos, this.uniformesAgua);
+    }
     this.rellenosMesh = new THREE.Mesh(new THREE.BufferGeometry(), this.materialRellenos);
     this.rellenosMesh.frustumCulled = false;
     this.rellenosMesh.visible = false;
@@ -248,6 +423,9 @@ export class CapaManzanas3D implements CustomLayerInterface {
       opacity: 0.9,
       depthWrite: false,
     });
+    if (this.animarAgua) {
+      mejorarLineasAgua(this.materialLineas, this.uniformesAgua);
+    }
     this.lineasMesh = new THREE.LineSegments(new THREE.BufferGeometry(), this.materialLineas);
     this.lineasMesh.frustumCulled = false;
     this.lineasMesh.visible = false;
@@ -371,6 +549,16 @@ export class CapaManzanas3D implements CustomLayerInterface {
   onRemove(): void {
     this.map?.off("movestart", this.alIniciarMovimiento);
     this.map?.off("moveend", this.alTerminarMovimiento);
+    this.detenerBucleAgua();
+    if (this.animarAgua) {
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", this.alCambiarVisibilidadAgua);
+      }
+      this.mediaMovimiento?.removeEventListener("change", this.alCambiarPreferenciaMovimiento);
+      this.mediaMovimiento = undefined;
+    }
+    this.hayAgua = false;
+    this.uniformesAgua.activo.value = 0;
     this.moviendo = false;
     this.controlSombra.reiniciar();
     this.texturaToken++;
@@ -412,6 +600,7 @@ export class CapaManzanas3D implements CustomLayerInterface {
     this.transicionActiva = false;
     this.escalaTransicion = 1;
     this.alRenderizar = undefined;
+    this.alCambiarAguaAnimada = undefined;
     this.alFallarTextura = undefined;
     this.alCargarTextura = undefined;
     this.origenMercator = undefined;
@@ -535,13 +724,21 @@ export class CapaManzanas3D implements CustomLayerInterface {
 
   setCapasVectoriales(datos: DatosCapasVectoriales | null): void {
     this.limpiarVectorial();
-    if (!this.rellenosMesh || !this.lineasMesh || !datos) return;
+    this.hayAgua = false;
+    if (!this.rellenosMesh || !this.lineasMesh || !datos) {
+      this.actualizarBucleAgua();
+      this.map?.triggerRepaint();
+      return;
+    }
     this.origenMercator = datos.origenMercator;
     this.escalaMercator = datos.escalaMercator;
     if (datos.rellenos) {
       const geometria = new THREE.BufferGeometry();
       geometria.setAttribute("position", new THREE.BufferAttribute(datos.rellenos.positions, 3));
       geometria.setAttribute("color", new THREE.BufferAttribute(datos.rellenos.colors, 3));
+      if (datos.rellenos.agua) {
+        geometria.setAttribute("aAgua", new THREE.BufferAttribute(datos.rellenos.agua, 1));
+      }
       geometria.computeBoundingSphere();
       this.geometriaRellenos = geometria;
       this.rellenosMesh.geometry = geometria;
@@ -551,11 +748,19 @@ export class CapaManzanas3D implements CustomLayerInterface {
       const geometria = new THREE.BufferGeometry();
       geometria.setAttribute("position", new THREE.BufferAttribute(datos.lineas.positions, 3));
       geometria.setAttribute("color", new THREE.BufferAttribute(datos.lineas.colors, 3));
+      if (datos.lineas.agua) {
+        geometria.setAttribute("aAgua", new THREE.BufferAttribute(datos.lineas.agua, 1));
+      }
+      if (datos.lineas.flujo) {
+        geometria.setAttribute("aFlujo", new THREE.BufferAttribute(datos.lineas.flujo, 1));
+      }
       geometria.computeBoundingSphere();
       this.geometriaLineas = geometria;
       this.lineasMesh.geometry = geometria;
       this.lineasMesh.visible = true;
     }
+    this.hayAgua = datos.tieneAgua;
+    this.actualizarBucleAgua();
     this.map?.triggerRepaint();
   }
 
