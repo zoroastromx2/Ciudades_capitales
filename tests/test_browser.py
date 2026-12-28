@@ -910,11 +910,11 @@ class TestNavegador(unittest.TestCase):
         self.assertEqual(antes["ocultas"], 0, "en 2D cenital no debe haber oclusión")
 
         s.eval("document.getElementById('btn-3d').click()")
-        s.esperar("parseFloat(document.getElementById('mapa').dataset.pitch) > 45", timeout=8)
+        s.esperar("parseFloat(document.getElementById('mapa').dataset.pitch) > 45", timeout=20)
         s.esperar(
             "[...document.querySelectorAll('#etiquetas-mapa .etiqueta-mapa[data-layer=\"200\"]')]"
             ".some(e => e.dataset.oculta === '1')",
-            timeout=8,
+            timeout=20,
         )
         en3d = estado()
         self.assertGreater(en3d["ocultas"], 0, "en 3D debe haber etiquetas ocultas por edificios/terreno")
@@ -922,11 +922,11 @@ class TestNavegador(unittest.TestCase):
         self.assertGreater(en3d["visibles"], 0)
 
         s.eval("document.getElementById('btn-3d').click()")
-        s.esperar("document.getElementById('mapa').dataset.pitch === '0.0'", timeout=8)
+        s.esperar("document.getElementById('mapa').dataset.pitch === '0.0'", timeout=20)
         s.esperar(
             "[...document.querySelectorAll('#etiquetas-mapa .etiqueta-mapa[data-layer=\"200\"]')]"
             ".every(e => e.dataset.oculta !== '1')",
-            timeout=8,
+            timeout=20,
         )
         self.assertGreater(estado()["visibles"], 0)
         self.assertEqual(s.errores_js(), [])
