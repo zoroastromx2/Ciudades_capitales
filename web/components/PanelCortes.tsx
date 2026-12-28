@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import BuscadorHistorico from "@/components/BuscadorHistorico";
 import DialogoFuentes from "@/components/DialogoFuentes";
+import GraficaCrecimiento from "@/components/GraficaCrecimiento";
 import type { EntradaBusqueda } from "@/lib/busqueda";
 import type { CiudadResumen, CorteMeta, Meta } from "@/lib/tipos";
 import { EXAGERACION_MAX, EXAGERACION_MIN } from "@/lib/mercator";
@@ -240,6 +241,11 @@ export default function PanelCortes({
           <strong id="resumen-manzanas">{st ? formato.format(st.n_pol) : "—"}</strong>{" "}
           <span id="resumen-ha">{st ? `· ${formato1.format(st.area_ha)} ha` : ""}</span>
         </p>
+        <GraficaCrecimiento
+          cortes={meta.cortes}
+          idxActivo={idx}
+          onSeleccionarCorte={onCambiarCorte}
+        />
       </section>
 
       <section className="vista" aria-label="Controles de vista 3D">

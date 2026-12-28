@@ -37,10 +37,16 @@ export default function DialogoFuentes() {
           Las sombras estabilizadas y las fachadas procedurales adaptan ideas de Tiltshift
           (MIT); el aviso completo está en THIRD_PARTY_NOTICES.md en el repositorio.
         </p>
-        <h3>Controles</h3>
+        <h3>Controles y atajos</h3>
         <p>
           Arrastra para mover el mapa, usa la rueda o pinza para acercar, y el botón
           derecho o dos dedos para inclinar y girar. El botón 3D/2D cambia la inclinación.
+        </p>
+        <p>
+          Atajos de teclado: <strong>←/→</strong> corte anterior o siguiente,{" "}
+          <strong>Espacio</strong> reproducir/pausar, <strong>3</strong> alternar 3D/2D,{" "}
+          <strong>R</strong> reencuadrar, <strong>T</strong> recorrido guiado,{" "}
+          <strong>C</strong> comparar y <strong>Esc</strong> cerrar paneles.
         </p>
       </dialog>
     </>

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as maplibregl from "maplibre-gl";
 import { CapaManzanas3D, type InfoCuadroEtiquetas } from "@/lib/capa3d";
-import { construirCapasVectoriales } from "@/lib/capasVectoriales";
+import { construirCapasVectoriales, construirHuellaFantasma } from "@/lib/capasVectoriales";
 import { rutaPublica } from "@/lib/datos";
 import {
   cajaEtiqueta,
@@ -20,9 +20,12 @@ import {
   type DatosEdificios,
   type InfoEdificio,
 } from "@/lib/edificios";
+import { exportarMapaPng } from "@/lib/exportarPng";
 import { aMetrosLocales, metrosLocalesALonLat } from "@/lib/mercator";
+import type { ParadaTour } from "@/lib/recorrido";
 import type { Tema } from "@/lib/tema";
 import { construirTerreno, muestrearElevacion } from "@/lib/terreno";
+import type { CamaraEstado } from "@/components/VistaDividida";
 import type {
   CapaMeta,
   FeatureCollection,
@@ -37,14 +40,21 @@ export interface EnfoqueMapa {
   nonce: number;
 }
 
+export interface TourDestino {
+  parada: ParadaTour;
+  nonce: number;
+}
+
 interface Props {
   meta: Meta;
   relieve: HillshadeMeta | null;
   terreno: TerrenoDem | null;
   datos: FeatureCollection | null;
+  datosFantasma?: FeatureCollection | null;
   capasCorte: CapaMeta[];
   capasVisibles: ReadonlySet<string>;
   anio: string;
+  tituloCorte?: string;
   mostrarMapaBase: boolean;
   tema: Tema;
   vista3D: boolean;
@@ -52,6 +62,10 @@ interface Props {
   factorRelieve: number;
   resetKey: number;
   enfoque: EnfoqueMapa | null;
+  tourDestino?: TourDestino | null;
+  animarTransicion?: boolean;
+  camaraExterna?: CamaraEstado | null;
+  exportarNonce?: number;
   edificioSeleccionado: number | null;
   onFalloMapaBase: () => void;
   onFalloWebGL: (mensaje: string) => void;
@@ -59,6 +73,9 @@ interface Props {
   onCargarRelieve: () => void;
   onSeleccion: (texto: string | null) => void;
   onSeleccionarEdificio: (info: InfoEdificio | null) => void;
+  onCambiarCamara?: (cam: CamaraEstado) => void;
+  onCancelarTour?: () => void;
+  onExportarFin?: (archivo: string | null, error?: string) => void;
 }
 
 interface EtiquetaDom {
@@ -79,9 +96,11 @@ export default function Mapa3D({
   relieve,
   terreno,
   datos,
+  datosFantasma = null,
   capasCorte,
   capasVisibles,
   anio,
+  tituloCorte = "",
   mostrarMapaBase,
   tema,
   vista3D,
@@ -89,6 +108,10 @@ export default function Mapa3D({
   factorRelieve,
   resetKey,
   enfoque,
+  tourDestino = null,
+  animarTransicion = false,
+  camaraExterna = null,
+  exportarNonce = 0,
   edificioSeleccionado,
   onFalloMapaBase,
   onFalloWebGL,
@@ -96,6 +119,9 @@ export default function Mapa3D({
   onCargarRelieve,
   onSeleccion,
   onSeleccionarEdificio,
+  onCambiarCamara,
+  onCancelarTour,
+  onExportarFin,
 }: Props) {
   const contenedorRef = useRef<HTMLDivElement | null>(null);
   const etiquetasContenedorRef = useRef<HTMLDivElement | null>(null);
@@ -113,11 +139,17 @@ export default function Mapa3D({
   const onCargarRelieveRef = useRef(onCargarRelieve);
   const onSeleccionRef = useRef(onSeleccion);
   const onSeleccionarEdificioRef = useRef(onSeleccionarEdificio);
+  const onCambiarCamaraRef = useRef(onCambiarCamara);
+  const onCancelarTourRef = useRef(onCancelarTour);
+  const onExportarFinRef = useRef(onExportarFin);
+  const tituloCorteRef = useRef(tituloCorte);
+  const bloqueandoSyncRef = useRef(false);
   const datosEdificiosRef = useRef<DatosEdificios | null>(null);
   const ultimoHoverRef = useRef(0);
   const etiquetasRef = useRef<EtiquetaDom[]>([]);
   const colisionPendienteRef = useRef(false);
   const zoomRefEtiquetasRef = useRef(0);
+  const ultimoAnioAnimRef = useRef<string | null>(null);
   const [listo, setListo] = useState(0);
 
   useEffect(() => {
@@ -144,6 +176,9 @@ export default function Mapa3D({
     anioRef.current = anio;
   }, [anio]);
   useEffect(() => {
+    tituloCorteRef.current = tituloCorte;
+  }, [tituloCorte]);
+  useEffect(() => {
     onFalloRef.current = onFalloMapaBase;
   }, [onFalloMapaBase]);
   useEffect(() => {
@@ -161,6 +196,15 @@ export default function Mapa3D({
   useEffect(() => {
     onSeleccionarEdificioRef.current = onSeleccionarEdificio;
   }, [onSeleccionarEdificio]);
+  useEffect(() => {
+    onCambiarCamaraRef.current = onCambiarCamara;
+  }, [onCambiarCamara]);
+  useEffect(() => {
+    onCancelarTourRef.current = onCancelarTour;
+  }, [onCancelarTour]);
+  useEffect(() => {
+    onExportarFinRef.current = onExportarFin;
+  }, [onExportarFin]);
 
   const actualizarEtiquetas = useCallback((info: InfoCuadroEtiquetas) => {
     const { matrix, worldSize, ancho, alto, zoom, bearing, origenMercator, escalaMercator } = info;
@@ -361,6 +405,20 @@ export default function Mapa3D({
     map.on("moveend", marcarColision);
     map.on("rotate", marcarColision);
     map.on("resize", marcarColision);
+    map.on("move", (e) => {
+      if (e.originalEvent) {
+        onCancelarTourRef.current?.();
+      }
+      if (bloqueandoSyncRef.current || !onCambiarCamaraRef.current) return;
+      if (!e.originalEvent) return;
+      const c = map.getCenter();
+      onCambiarCamaraRef.current({
+        center: [c.lng, c.lat],
+        zoom: map.getZoom(),
+        pitch: map.getPitch(),
+        bearing: map.getBearing(),
+      });
+    });
 
     map.on("load", () => {
       map.on("sourcedata", (e) => {
@@ -595,7 +653,10 @@ export default function Mapa3D({
         `${meta.localidad}:${anio}`,
       );
       datosEdificiosRef.current = edificios;
-      capa.setDatos(edificios);
+      const cambioAnio =
+        ultimoAnioAnimRef.current !== null && ultimoAnioAnimRef.current !== anio;
+      ultimoAnioAnimRef.current = anio;
+      capa.setDatos(edificios, animarTransicion && cambioAnio);
       onSeleccionarEdificioRef.current(null);
       if (contenedorRef.current) {
         contenedorRef.current.dataset.edificios = String(edificios.cantidadEdificios);
@@ -603,7 +664,7 @@ export default function Mapa3D({
     }, 40);
     return () => window.clearTimeout(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [datos, exageracion, factorRelieve, mostrarMapaBase, relieve, terreno, listo, mostrarManzanas, anio, meta.localidad]);
+  }, [datos, exageracion, factorRelieve, mostrarMapaBase, relieve, terreno, listo, mostrarManzanas, anio, meta.localidad, animarTransicion]);
 
   useEffect(() => {
     if (!listoRef.current) return;
@@ -690,6 +751,103 @@ export default function Mapa3D({
     mapRef.current?.triggerRepaint();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [datos, capasVisibles, capasCorte, relieve, terreno, factorRelieve, mostrarMapaBase, listo]);
+
+  useEffect(() => {
+    const capa = capaRef.current;
+    if (!listoRef.current || !capa) return;
+    if (!datosFantasma) {
+      capa.setFantasma(null);
+      return;
+    }
+    const origen: [number, number] = [
+      (meta.bounds[0][1] + meta.bounds[1][1]) / 2,
+      (meta.bounds[0][0] + meta.bounds[1][0]) / 2,
+    ];
+    const relieveActivo = !!relieve && !!terreno && !mostrarMapaBase && factorRelieve > 0;
+    const elevacion =
+      relieveActivo && terreno
+        ? (lon: number, lat: number) =>
+            (muestrearElevacion(terreno, lon, lat) - terreno.elevacionBase) * factorRelieve
+        : () => 0;
+    const huella = construirHuellaFantasma(datosFantasma.features, {
+      origen,
+      elevacion,
+      colorRelleno: tema === "oscuro" ? "#db7c54" : "#b5532f",
+      colorBorde: tema === "oscuro" ? "#f2a988" : "#8f2f1f",
+    });
+    capa.setFantasma(huella);
+  }, [datosFantasma, relieve, terreno, factorRelieve, mostrarMapaBase, tema, listo, meta.bounds]);
+
+  useEffect(() => {
+    if (!listoRef.current || !tourDestino) return;
+    const map = mapRef.current;
+    if (!map) return;
+    const { parada } = tourDestino;
+    map.flyTo({
+      center: [parada.lon, parada.lat],
+      zoom: parada.zoom,
+      pitch: parada.pitch,
+      bearing: parada.bearing,
+      duration: parada.duracionMs,
+      essential: true,
+    });
+  }, [tourDestino, listo]);
+
+  useEffect(() => {
+    if (!listoRef.current || !camaraExterna) return;
+    const map = mapRef.current;
+    if (!map) return;
+    const c = map.getCenter();
+    const dif =
+      Math.abs(c.lng - camaraExterna.center[0]) +
+      Math.abs(c.lat - camaraExterna.center[1]) +
+      Math.abs(map.getZoom() - camaraExterna.zoom) +
+      Math.abs(map.getPitch() - camaraExterna.pitch) +
+      Math.abs(map.getBearing() - camaraExterna.bearing);
+    if (dif < 1e-4) return;
+    bloqueandoSyncRef.current = true;
+    map.jumpTo({
+      center: camaraExterna.center,
+      zoom: camaraExterna.zoom,
+      pitch: camaraExterna.pitch,
+      bearing: camaraExterna.bearing,
+    });
+    bloqueandoSyncRef.current = false;
+  }, [camaraExterna, listo]);
+
+  useEffect(() => {
+    if (!listoRef.current || exportarNonce === 0) return;
+    const map = mapRef.current;
+    if (!map) return;
+    let hecho = false;
+    const capturar = () => {
+      if (hecho) return;
+      hecho = true;
+      try {
+        const archivo = exportarMapaPng({
+          canvasMapa: map.getCanvas(),
+          contenedorEtiquetas: etiquetasContenedorRef.current,
+          ciudad: meta.ciudad,
+          anio: anioRef.current,
+          tituloCorte: tituloCorteRef.current,
+          tema: temaRef.current,
+        });
+        onExportarFinRef.current?.(archivo);
+      } catch (err) {
+        onExportarFinRef.current?.(
+          null,
+          err instanceof Error ? err.message : "No se pudo exportar la imagen.",
+        );
+      }
+    };
+    map.once("render", capturar);
+    map.triggerRepaint();
+    const fallbackId = window.setTimeout(capturar, 400);
+    return () => {
+      window.clearTimeout(fallbackId);
+      map.off("render", capturar);
+    };
+  }, [exportarNonce, meta.ciudad]);
 
   return (
     <>

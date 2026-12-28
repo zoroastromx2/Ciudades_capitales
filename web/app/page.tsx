@@ -1,10 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import BarraMapa from "@/components/BarraMapa";
 import FichaEdificio from "@/components/FichaEdificio";
-import Mapa3D, { type EnfoqueMapa } from "@/components/Mapa3D";
+import Mapa3D, { type EnfoqueMapa, type TourDestino } from "@/components/Mapa3D";
 import PanelCapas from "@/components/PanelCapas";
 import PanelCortes from "@/components/PanelCortes";
+import VistaDividida, { type CamaraEstado } from "@/components/VistaDividida";
 import type { EntradaBusqueda } from "@/lib/busqueda";
 import {
   cargarBusqueda,
@@ -16,6 +18,7 @@ import {
 } from "@/lib/datos";
 import type { InfoEdificio } from "@/lib/edificios";
 import { EXAGERACION_DEFECTO, limitarExageracion } from "@/lib/mercator";
+import { construirParadasTour } from "@/lib/recorrido";
 import {
   aplicarTemaDocumento,
   cambiarTema,
@@ -24,7 +27,12 @@ import {
   type Tema,
 } from "@/lib/tema";
 import { FACTOR_RELIEVE_DEFECTO, limitarFactorRelieve } from "@/lib/terreno";
-import { ciudadDesdeUrl, urlConCiudad } from "@/lib/urlCiudad";
+import {
+  ciudadDesdeUrl,
+  estadoDesdeUrl,
+  urlConCiudad,
+  urlConEstado,
+} from "@/lib/urlCiudad";
 import type {
   CiudadResumen,
   FeatureCollection,
@@ -63,6 +71,24 @@ export default function Home() {
   const [enfoque, setEnfoque] = useState<EnfoqueMapa | null>(null);
   const [edificioSeleccionado, setEdificioSeleccionado] = useState<InfoEdificio | null>(null);
   const [intentoInicio, setIntentoInicio] = useState(0);
+  const [compararAbierto, setCompararAbierto] = useState(false);
+  const [fantasmaActivo, setFantasmaActivo] = useState(false);
+  const [vistaDividida, setVistaDividida] = useState(false);
+  const [idxComparacion, setIdxComparacion] = useState(0);
+  const [comparacionCargada, setComparacionCargada] = useState<{
+    clave: string;
+    fc: FeatureCollection;
+  } | null>(null);
+  const [tourActivo, setTourActivo] = useState(false);
+  const [idxParada, setIdxParada] = useState(0);
+  const [tourDestino, setTourDestino] = useState<TourDestino | null>(null);
+  const [camaraSync, setCamaraSync] = useState<CamaraEstado | null>(null);
+  const [camaraExterna, setCamaraExterna] = useState<CamaraEstado | null>(null);
+  const [exportarNonce, setExportarNonce] = useState(0);
+  const [exportando, setExportando] = useState(false);
+  const tourSeqRef = useRef(0);
+  const avisoTimerRef = useRef<number | null>(null);
+  const aplicoUrlInicialRef = useRef(false);
   const tema = useSyncExternalStore<Tema>(
     suscribirTema,
     leerTemaDocumento,
@@ -129,25 +155,50 @@ export default function Home() {
         cargarBusqueda(id, controller.signal),
       ]);
       if (token !== ciudadTokenRef.current) return false;
-      const primero = m.cortes[0];
-      const fc = await cargarCorte(id, primero.corte, controller.signal);
+      const estadoUrl = !aplicoUrlInicialRef.current
+        ? estadoDesdeUrl(window.location.search)
+        : null;
+      aplicoUrlInicialRef.current = true;
+      const idxInicial =
+        estadoUrl?.anio
+          ? Math.max(0, m.cortes.findIndex((c) => c.anio === estadoUrl.anio))
+          : 0;
+      const corteInicial = m.cortes[idxInicial] ?? m.cortes[0];
+      const fc = await cargarCorte(id, corteInicial.corte, controller.signal);
       if (token !== ciudadTokenRef.current) return false;
-      cacheRef.current = new Map([[primero.corte, fc]]);
+      cacheRef.current = new Map([[corteInicial.corte, fc]]);
       ciudadActualRef.current = id;
       setCiudadSeleccionada(id);
       setMeta(m);
       setRelieve(h);
       setTerreno(t);
       setBusqueda(b);
-      setCapasVisibles(
-        new Set(primero.capas.filter((c) => c.activo).map((c) => c.layer)),
-      );
+      if (estadoUrl?.vista3D !== null && estadoUrl?.vista3D !== undefined) {
+        setVista3D(estadoUrl.vista3D);
+      }
+      if (estadoUrl?.capas !== null && estadoUrl?.capas !== undefined) {
+        const validas = new Set(corteInicial.capas.map((c) => c.layer));
+        const filtradas = estadoUrl.capas.filter((c) => validas.has(c));
+        setCapasVisibles(new Set(filtradas));
+      } else {
+        setCapasVisibles(
+          new Set(corteInicial.capas.filter((c) => c.activo).map((c) => c.layer)),
+        );
+      }
       setDatos(fc);
-      setIdx(0);
-      setIndiceSlider(0);
-      corteActualRef.current = 0;
+      setIdx(idxInicial);
+      setIndiceSlider(idxInicial);
+      setIdxComparacion(idxInicial > 0 ? idxInicial - 1 : 0);
+      setComparacionCargada(null);
+      setFantasmaActivo(false);
+      setVistaDividida(false);
+      setCompararAbierto(false);
+      setTourActivo(false);
+      setIdxParada(0);
+      setTourDestino(null);
+      corteActualRef.current = idxInicial;
       setCargando(false);
-      const vecino = m.cortes[1];
+      const vecino = m.cortes[idxInicial + 1] ?? m.cortes[idxInicial - 1];
       if (vecino) {
         precargarCorte(id, vecino.corte)
           .then((datosVecino) => {
@@ -207,11 +258,19 @@ export default function Home() {
     if (!ciudades.length || !ciudadSeleccionada) return;
     const ciudad = ciudades.find((c) => c.id === ciudadSeleccionada);
     if (!ciudad) return;
-    const destino = urlConCiudad(window.location.href, ciudad);
+    const corteActual = meta?.cortes[idx];
+    const destino = meta
+      ? urlConEstado(window.location.href, {
+          ciudad,
+          anio: corteActual?.anio,
+          vista3D,
+          capas: Array.from(capasVisibles),
+        })
+      : urlConCiudad(window.location.href, ciudad);
     if (destino !== window.location.href) {
       window.history.replaceState(null, "", destino);
     }
-  }, [ciudades, ciudadSeleccionada]);
+  }, [ciudades, ciudadSeleccionada, meta, idx, vista3D, capasVisibles]);
 
   const podarCache = useCallback((indice: number, metaUsada: Meta) => {
     const permitidos = new Set<string>();
@@ -341,6 +400,166 @@ export default function Home() {
     });
   }, []);
 
+  const mostrarAvisoTemporal = useCallback((texto: string) => {
+    setAviso(texto);
+    if (avisoTimerRef.current !== null) window.clearTimeout(avisoTimerRef.current);
+    avisoTimerRef.current = window.setTimeout(() => {
+      setAviso(null);
+      avisoTimerRef.current = null;
+    }, 2600);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (avisoTimerRef.current !== null) window.clearTimeout(avisoTimerRef.current);
+    };
+  }, []);
+
+  // Load comparison reference cut when ghost overlay or split view is active.
+  const claveComparacion =
+    meta && meta.cortes[idxComparacion]
+      ? `${meta.localidad}:${meta.cortes[idxComparacion].corte}`
+      : null;
+
+  useEffect(() => {
+    if (!meta || !claveComparacion || (!fantasmaActivo && !vistaDividida)) return;
+    const refCorte = meta.cortes[idxComparacion];
+    if (!refCorte) return;
+    const enCache = cacheRef.current.get(refCorte.corte);
+    const controller = new AbortController();
+    let cancelado = false;
+    const promesa = enCache
+      ? Promise.resolve(enCache)
+      : cargarCorte(meta.localidad, refCorte.corte, controller.signal);
+    promesa
+      .then((fc) => {
+        if (!cancelado) setComparacionCargada({ clave: claveComparacion, fc });
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelado = true;
+      controller.abort();
+    };
+  }, [meta, claveComparacion, fantasmaActivo, vistaDividida, idxComparacion]);
+
+  const datosComparacion =
+    (fantasmaActivo || vistaDividida) &&
+    claveComparacion &&
+    comparacionCargada?.clave === claveComparacion
+      ? comparacionCargada.fc
+      : null;
+
+  const paradasTour = useMemo(() => {
+    if (!meta) return [];
+    const corte = meta.cortes[idx];
+    if (!corte) return [];
+    return construirParadasTour(meta, corte, busqueda);
+  }, [meta, idx, busqueda]);
+
+  const irAParada = useCallback(
+    (indice: number) => {
+      if (!paradasTour.length) return;
+      const normalizado = ((indice % paradasTour.length) + paradasTour.length) % paradasTour.length;
+      setIdxParada(normalizado);
+      tourSeqRef.current += 1;
+      setTourDestino({ parada: paradasTour[normalizado], nonce: tourSeqRef.current });
+    },
+    [paradasTour],
+  );
+
+  const toggleTour = useCallback(() => {
+    if (tourActivo) {
+      setTourActivo(false);
+      return;
+    }
+    if (!paradasTour.length) return;
+    setReproduciendo(false);
+    setVistaDividida(false);
+    setVista3D(true);
+    setIdxParada(0);
+    setTourActivo(true);
+    tourSeqRef.current += 1;
+    setTourDestino({ parada: paradasTour[0], nonce: tourSeqRef.current });
+  }, [tourActivo, paradasTour]);
+
+  useEffect(() => {
+    if (!tourActivo || !paradasTour.length) return;
+    const actual = paradasTour[idxParada] ?? paradasTour[0];
+    const id = window.setTimeout(() => {
+      const siguiente = (idxParada + 1) % paradasTour.length;
+      setIdxParada(siguiente);
+      tourSeqRef.current += 1;
+      setTourDestino({ parada: paradasTour[siguiente], nonce: tourSeqRef.current });
+    }, actual.duracionMs + actual.pausaMs);
+    return () => window.clearTimeout(id);
+  }, [tourActivo, idxParada, paradasTour]);
+
+  const cancelarTour = useCallback(() => {
+    setTourActivo(false);
+  }, []);
+
+  const iniciarExportarPng = useCallback(() => {
+    if (exportando) return;
+    setExportando(true);
+    setExportarNonce((n) => n + 1);
+  }, [exportando]);
+
+  // Global keyboard shortcuts (ignored inside editable form controls).
+  useEffect(() => {
+    if (!meta) return;
+    const alPresionar = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "SELECT" ||
+          target.tagName === "TEXTAREA" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        if (corteActualRef.current > 0) void irACorte(corteActualRef.current - 1, meta);
+      } else if (e.key === "ArrowRight") {
+        e.preventDefault();
+        if (corteActualRef.current < meta.cortes.length - 1) {
+          void irACorte(corteActualRef.current + 1, meta);
+        }
+      } else if (e.key === " ") {
+        e.preventDefault();
+        if (reproduciendo) {
+          setReproduciendo(false);
+        } else if (corteActualRef.current >= meta.cortes.length - 1) {
+          void irACorte(0, meta).then((ok) => {
+            if (ok) setReproduciendo(true);
+          });
+        } else {
+          setReproduciendo(true);
+        }
+      } else if (e.key === "3") {
+        e.preventDefault();
+        setVista3D((v) => !v);
+      } else if (e.key === "r" || e.key === "R") {
+        e.preventDefault();
+        setResetKey((v) => v + 1);
+      } else if (e.key === "c" || e.key === "C") {
+        e.preventDefault();
+        if (meta.cortes.length > 1) setCompararAbierto((v) => !v);
+      } else if (e.key === "t" || e.key === "T") {
+        e.preventDefault();
+        toggleTour();
+      } else if (e.key === "Escape") {
+        if (tourActivo) setTourActivo(false);
+        else if (vistaDividida) setVistaDividida(false);
+        else if (compararAbierto) setCompararAbierto(false);
+      }
+    };
+    window.addEventListener("keydown", alPresionar);
+    return () => window.removeEventListener("keydown", alPresionar);
+  }, [meta, irACorte, reproduciendo, toggleTour, tourActivo, vistaDividida, compararAbierto]);
+
   if (!meta) {
     return (
       <main className="pantalla-carga">
@@ -427,9 +646,11 @@ export default function Home() {
           relieve={relieve}
           terreno={terreno}
           datos={datos}
+          datosFantasma={fantasmaActivo && idxComparacion !== idx ? datosComparacion : null}
           capasCorte={corteMeta.capas}
           capasVisibles={capasVisibles}
           anio={corteMeta.anio}
+          tituloCorte={corteMeta.titulo || meta.ciudad}
           mostrarMapaBase={mostrarMapaBase}
           tema={tema}
           vista3D={vista3D}
@@ -437,6 +658,10 @@ export default function Home() {
           factorRelieve={factorRelieve}
           resetKey={resetKey}
           enfoque={enfoque}
+          tourDestino={tourDestino}
+          animarTransicion={true}
+          camaraExterna={vistaDividida ? camaraExterna : null}
+          exportarNonce={exportarNonce}
           edificioSeleccionado={edificioSeleccionado?.indice ?? null}
           onFalloMapaBase={() => {
             setMostrarMapaBase(false);
@@ -447,6 +672,55 @@ export default function Home() {
           onCargarRelieve={() => setErrorRelieve(null)}
           onSeleccion={setSeleccion}
           onSeleccionarEdificio={setEdificioSeleccionado}
+          onCambiarCamara={vistaDividida ? setCamaraSync : undefined}
+          onCancelarTour={tourActivo ? cancelarTour : undefined}
+          onExportarFin={(archivo, err) => {
+            setExportando(false);
+            if (err) setError(`No se pudo exportar PNG: ${err}`);
+            else if (archivo) mostrarAvisoTemporal(`Imagen guardada: ${archivo}`);
+          }}
+        />
+        {vistaDividida && meta.cortes[idxComparacion] ? (
+          <VistaDividida
+            meta={meta}
+            relieve={relieve}
+            terreno={terreno}
+            corteRef={meta.cortes[idxComparacion]}
+            datosRefCorte={datosComparacion}
+            anioActual={corteMeta.anio}
+            capasVisibles={capasVisibles}
+            mostrarMapaBase={mostrarMapaBase}
+            tema={tema}
+            exageracion={exageracion}
+            factorRelieve={factorRelieve}
+            camara={camaraSync}
+            onCambiarCamara={setCamaraExterna}
+            onCerrar={() => setVistaDividida(false)}
+          />
+        ) : null}
+        <BarraMapa
+          cortes={meta.cortes}
+          idxActual={idx}
+          compararAbierto={compararAbierto}
+          onToggleComparar={() => setCompararAbierto((v) => !v)}
+          fantasmaActivo={fantasmaActivo}
+          onToggleFantasma={() => setFantasmaActivo((v) => !v)}
+          idxComparacion={idxComparacion}
+          onCambiarIdxComparacion={setIdxComparacion}
+          vistaDividida={vistaDividida}
+          onToggleVistaDividida={() => {
+            setTourActivo(false);
+            setVistaDividida((v) => !v);
+          }}
+          tourActivo={tourActivo}
+          paradaActual={paradasTour[idxParada] ?? null}
+          idxParada={idxParada}
+          totalParadas={paradasTour.length}
+          onToggleTour={toggleTour}
+          onPrevParada={() => irAParada(idxParada - 1)}
+          onNextParada={() => irAParada(idxParada + 1)}
+          onExportarPng={iniciarExportarPng}
+          exportando={exportando}
         />
         <PanelCapas
           capas={corteMeta.capas}

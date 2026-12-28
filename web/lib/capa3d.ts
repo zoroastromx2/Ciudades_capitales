@@ -133,6 +133,16 @@ export class CapaManzanas3D implements CustomLayerInterface {
   private lineasMesh?: THREE.LineSegments;
   private materialLineas?: THREE.LineBasicMaterial;
   private geometriaLineas?: THREE.BufferGeometry;
+  private fantasmaRellenosMesh?: THREE.Mesh;
+  private materialFantasmaRellenos?: THREE.MeshBasicMaterial;
+  private geometriaFantasmaRellenos?: THREE.BufferGeometry;
+  private fantasmaLineasMesh?: THREE.LineSegments;
+  private materialFantasmaLineas?: THREE.LineBasicMaterial;
+  private geometriaFantasmaLineas?: THREE.BufferGeometry;
+  private transicionInicio = 0;
+  private transicionDuracion = 0;
+  private escalaTransicion = 1;
+  private transicionActiva = false;
   alRenderizar?: (info: InfoCuadroEtiquetas) => void;
   alFallarTextura?: (url: string) => void;
   alCargarTextura?: () => void;
@@ -272,6 +282,38 @@ export class CapaManzanas3D implements CustomLayerInterface {
     this.lineasMesh.visible = false;
     this.lineasMesh.renderOrder = 2;
     this.scene.add(this.lineasMesh);
+
+    this.materialFantasmaRellenos = new THREE.MeshBasicMaterial({
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.22,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      toneMapped: false,
+    });
+    this.fantasmaRellenosMesh = new THREE.Mesh(
+      new THREE.BufferGeometry(),
+      this.materialFantasmaRellenos,
+    );
+    this.fantasmaRellenosMesh.frustumCulled = false;
+    this.fantasmaRellenosMesh.visible = false;
+    this.fantasmaRellenosMesh.renderOrder = 0.5;
+    this.scene.add(this.fantasmaRellenosMesh);
+
+    this.materialFantasmaLineas = new THREE.LineBasicMaterial({
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.72,
+      depthWrite: false,
+    });
+    this.fantasmaLineasMesh = new THREE.LineSegments(
+      new THREE.BufferGeometry(),
+      this.materialFantasmaLineas,
+    );
+    this.fantasmaLineasMesh.frustumCulled = false;
+    this.fantasmaLineasMesh.visible = false;
+    this.fantasmaLineasMesh.renderOrder = 2.4;
+    this.scene.add(this.fantasmaLineasMesh);
   }
 
   render(_gl: WebGL2RenderingContext, options: CustomRenderMethodInput): void {
@@ -282,9 +324,22 @@ export class CapaManzanas3D implements CustomLayerInterface {
       const escalaXY = this.escalaMercator * worldSize;
       const px = this.origenMercator[0] * worldSize;
       const py = this.origenMercator[1] * worldSize;
+      if (this.transicionActiva) {
+        const ahora = typeof performance !== "undefined" ? performance.now() : Date.now();
+        const t = Math.min(1, Math.max(0, (ahora - this.transicionInicio) / this.transicionDuracion));
+        const suavizado = 1 - Math.pow(1 - t, 3);
+        this.escalaTransicion = 0.1 + 0.9 * suavizado;
+        if (t >= 1) {
+          this.escalaTransicion = 1;
+          this.transicionActiva = false;
+          this.versionSombra++;
+        } else {
+          this.map?.triggerRepaint();
+        }
+      }
       if (this.mesh) {
         this.mesh.position.set(0, 0, 0);
-        this.mesh.scale.set(escalaXY, escalaXY, 1);
+        this.mesh.scale.set(escalaXY, escalaXY, this.escalaTransicion);
         this.mesh.updateMatrixWorld(true);
       }
       if (this.terrenoMesh) {
@@ -297,7 +352,12 @@ export class CapaManzanas3D implements CustomLayerInterface {
         this.sombraTerrenoMesh.scale.set(escalaXY, escalaXY, this.factorTerreno);
         this.sombraTerrenoMesh.updateMatrixWorld(true);
       }
-      for (const malla of [this.rellenosMesh, this.lineasMesh]) {
+      for (const malla of [
+        this.rellenosMesh,
+        this.lineasMesh,
+        this.fantasmaRellenosMesh,
+        this.fantasmaLineasMesh,
+      ]) {
         if (!malla) continue;
         malla.position.set(0, 0, 0);
         malla.scale.set(escalaXY, escalaXY, 1);
@@ -345,12 +405,15 @@ export class CapaManzanas3D implements CustomLayerInterface {
     this.limpiarGeometria();
     this.limpiarTerreno();
     this.limpiarVectorial();
+    this.limpiarFantasma();
     this.aplicarTexturaTerreno(null);
     this.material?.dispose();
     this.materialTerreno?.dispose();
     this.materialSombraTerreno?.dispose();
     this.materialRellenos?.dispose();
     this.materialLineas?.dispose();
+    this.materialFantasmaRellenos?.dispose();
+    this.materialFantasmaLineas?.dispose();
     this.materialResaltado?.dispose();
     this.resaltadoMesh?.geometry.dispose();
     this.renderer?.dispose();
@@ -361,6 +424,8 @@ export class CapaManzanas3D implements CustomLayerInterface {
     this.sombraTerrenoMesh = undefined;
     this.rellenosMesh = undefined;
     this.lineasMesh = undefined;
+    this.fantasmaRellenosMesh = undefined;
+    this.fantasmaLineasMesh = undefined;
     this.renderer = undefined;
     this.ambiente = undefined;
     this.sol = undefined;
@@ -370,6 +435,10 @@ export class CapaManzanas3D implements CustomLayerInterface {
     this.materialSombraTerreno = undefined;
     this.materialRellenos = undefined;
     this.materialLineas = undefined;
+    this.materialFantasmaRellenos = undefined;
+    this.materialFantasmaLineas = undefined;
+    this.transicionActiva = false;
+    this.escalaTransicion = 1;
     this.alRenderizar = undefined;
     this.alFallarTextura = undefined;
     this.alCargarTextura = undefined;
@@ -411,13 +480,21 @@ export class CapaManzanas3D implements CustomLayerInterface {
     if (this.materialResaltado) {
       this.materialResaltado.color.setHex(oscuro ? 0xe88a62 : 0xd8653a);
     }
+    if (this.materialFantasmaRellenos) {
+      this.materialFantasmaRellenos.opacity = oscuro ? 0.28 : 0.2;
+    }
+    if (this.materialFantasmaLineas) {
+      this.materialFantasmaLineas.opacity = oscuro ? 0.85 : 0.72;
+    }
   }
 
-  setDatos(datos: DatosEdificios | null): void {
+  setDatos(datos: DatosEdificios | null, animar = false): void {
     this.limpiarGeometria();
     if (!this.mesh) return;
     if (!datos) {
       this.mesh.visible = false;
+      this.transicionActiva = false;
+      this.escalaTransicion = 1;
       this.map?.triggerRepaint();
       return;
     }
@@ -425,6 +502,8 @@ export class CapaManzanas3D implements CustomLayerInterface {
     this.escalaMercator = datos.escalaMercator;
     if (datos.cantidadManzanas === 0 || datos.positions.length === 0) {
       this.mesh.visible = false;
+      this.transicionActiva = false;
+      this.escalaTransicion = 1;
       this.map?.triggerRepaint();
       return;
     }
@@ -441,6 +520,19 @@ export class CapaManzanas3D implements CustomLayerInterface {
     this.uniformesFachada.uAlturaPiso.value = Math.max(datos.alturaPiso, 0.001);
     this.mesh.geometry = geometria;
     this.mesh.visible = true;
+    const reduceMotion =
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    if (animar && !reduceMotion) {
+      this.transicionInicio =
+        typeof performance !== "undefined" ? performance.now() : Date.now();
+      this.transicionDuracion = 480;
+      this.escalaTransicion = 0.1;
+      this.transicionActiva = true;
+    } else {
+      this.escalaTransicion = 1;
+      this.transicionActiva = false;
+    }
     this.versionSombra++;
     this.map?.triggerRepaint();
   }
@@ -489,6 +581,35 @@ export class CapaManzanas3D implements CustomLayerInterface {
       this.geometriaLineas = geometria;
       this.lineasMesh.geometry = geometria;
       this.lineasMesh.visible = true;
+    }
+    this.map?.triggerRepaint();
+  }
+
+  setFantasma(datos: DatosCapasVectoriales | null): void {
+    this.limpiarFantasma();
+    if (!this.fantasmaRellenosMesh || !this.fantasmaLineasMesh || !datos) {
+      this.map?.triggerRepaint();
+      return;
+    }
+    this.origenMercator = datos.origenMercator;
+    this.escalaMercator = datos.escalaMercator;
+    if (datos.rellenos) {
+      const geometria = new THREE.BufferGeometry();
+      geometria.setAttribute("position", new THREE.BufferAttribute(datos.rellenos.positions, 3));
+      geometria.setAttribute("color", new THREE.BufferAttribute(datos.rellenos.colors, 3));
+      geometria.computeBoundingSphere();
+      this.geometriaFantasmaRellenos = geometria;
+      this.fantasmaRellenosMesh.geometry = geometria;
+      this.fantasmaRellenosMesh.visible = true;
+    }
+    if (datos.lineas) {
+      const geometria = new THREE.BufferGeometry();
+      geometria.setAttribute("position", new THREE.BufferAttribute(datos.lineas.positions, 3));
+      geometria.setAttribute("color", new THREE.BufferAttribute(datos.lineas.colors, 3));
+      geometria.computeBoundingSphere();
+      this.geometriaFantasmaLineas = geometria;
+      this.fantasmaLineasMesh.geometry = geometria;
+      this.fantasmaLineasMesh.visible = true;
     }
     this.map?.triggerRepaint();
   }
@@ -745,6 +866,25 @@ export class CapaManzanas3D implements CustomLayerInterface {
       }
       this.lineasMesh.geometry = new THREE.BufferGeometry();
       this.lineasMesh.visible = false;
+    }
+  }
+
+  private limpiarFantasma(): void {
+    if (this.fantasmaRellenosMesh) {
+      if (this.geometriaFantasmaRellenos) {
+        this.geometriaFantasmaRellenos.dispose();
+        this.geometriaFantasmaRellenos = undefined;
+      }
+      this.fantasmaRellenosMesh.geometry = new THREE.BufferGeometry();
+      this.fantasmaRellenosMesh.visible = false;
+    }
+    if (this.fantasmaLineasMesh) {
+      if (this.geometriaFantasmaLineas) {
+        this.geometriaFantasmaLineas.dispose();
+        this.geometriaFantasmaLineas = undefined;
+      }
+      this.fantasmaLineasMesh.geometry = new THREE.BufferGeometry();
+      this.fantasmaLineasMesh.visible = false;
     }
   }
 

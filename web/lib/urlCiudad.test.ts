@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { ciudadDesdeUrl, slugCiudad, urlConCiudad } from "./urlCiudad";
+import {
+  ciudadDesdeUrl,
+  estadoDesdeUrl,
+  slugCiudad,
+  urlConCiudad,
+  urlConEstado,
+} from "./urlCiudad";
 import type { CiudadResumen } from "./tipos";
 
 const ciudades: CiudadResumen[] = [
@@ -41,5 +47,31 @@ describe("URL por ciudad", () => {
       urlConCiudad("http://localhost:3000/?ciudad=aguascalientes", ciudades[3]),
     );
     expect(local.searchParams.get("ciudad")).toBe("sonora");
+  });
+
+  it("lee y sincroniza año, vista 3D y capas en la URL", () => {
+    expect(estadoDesdeUrl("?ciudad=sonora&anio=1965&vista=3d&capas=501,012,501")).toEqual({
+      anio: "1965",
+      vista3D: true,
+      capas: ["501", "012"],
+    });
+    expect(estadoDesdeUrl("?vista=2d&capas=")).toEqual({
+      anio: null,
+      vista3D: false,
+      capas: [],
+    });
+    const url = urlConEstado("http://localhost:3000/?otro=1#sec", {
+      ciudad: ciudades[0],
+      anio: "1918",
+      vista3D: true,
+      capas: ["503", "012"],
+    });
+    const parsed = new URL(url);
+    expect(parsed.searchParams.get("ciudad")).toBe("aguascalientes");
+    expect(parsed.searchParams.get("anio")).toBe("1918");
+    expect(parsed.searchParams.get("vista")).toBe("3d");
+    expect(parsed.searchParams.get("capas")).toBe("012,503");
+    expect(parsed.searchParams.get("otro")).toBe("1");
+    expect(parsed.hash).toBe("#sec");
   });
 });

@@ -31,3 +31,55 @@ export function urlConCiudad(href: string, ciudad: CiudadResumen): string {
   url.searchParams.set("ciudad", slugCiudad(ciudad.nombre));
   return url.toString();
 }
+
+export interface EstadoUrl {
+  anio: string | null;
+  vista3D: boolean | null;
+  capas: string[] | null;
+}
+
+export interface OpcionesUrlEstado {
+  ciudad: CiudadResumen;
+  anio?: string | null;
+  vista3D?: boolean;
+  capas?: readonly string[];
+}
+
+export function estadoDesdeUrl(search: string): EstadoUrl {
+  const params = new URLSearchParams(search);
+  const anioRaw = params.get("anio")?.trim() ?? "";
+  const vistaRaw = params.get("vista")?.trim().toLowerCase() ?? "";
+  const capasRaw = params.get("capas");
+  let capas: string[] | null = null;
+  if (capasRaw !== null) {
+    const lista = capasRaw
+      .split(",")
+      .map((c) => c.trim())
+      .filter((c) => c.length > 0);
+    capas = Array.from(new Set(lista));
+  }
+  return {
+    anio: anioRaw || null,
+    vista3D: vistaRaw === "3d" ? true : vistaRaw === "2d" ? false : null,
+    capas,
+  };
+}
+
+export function urlConEstado(href: string, estado: OpcionesUrlEstado): string {
+  const url = new URL(href);
+  url.searchParams.set("ciudad", slugCiudad(estado.ciudad.nombre));
+  if (estado.anio) {
+    url.searchParams.set("anio", estado.anio);
+  }
+  if (typeof estado.vista3D === "boolean") {
+    url.searchParams.set("vista", estado.vista3D ? "3d" : "2d");
+  }
+  if (estado.capas) {
+    if (estado.capas.length > 0) {
+      url.searchParams.set("capas", Array.from(new Set(estado.capas)).sort().join(","));
+    } else {
+      url.searchParams.set("capas", "");
+    }
+  }
+  return url.toString();
+}

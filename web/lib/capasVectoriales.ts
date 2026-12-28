@@ -222,3 +222,120 @@ export function construirCapasVectoriales(
     escalaMercator: metrosAMercator(origen[1]),
   };
 }
+
+export interface OpcionesHuellaFantasma {
+  origen: LonLat;
+  elevacion: (lon: number, lat: number) => number;
+  colorRelleno?: string;
+  colorBorde?: string;
+}
+
+export function construirHuellaFantasma(
+  features: Feature[],
+  opciones: OpcionesHuellaFantasma,
+): DatosCapasVectoriales {
+  const {
+    origen,
+    elevacion,
+    colorRelleno = "#b5532f",
+    colorBorde = "#8f2f1f",
+  } = opciones;
+  const posRelleno: number[] = [];
+  const colRelleno: number[] = [];
+  const posLinea: number[] = [];
+  const colLinea: number[] = [];
+  const cRelleno = new Color(colorRelleno);
+  const cBorde = new Color(colorBorde);
+
+  const agregarLinea = (
+    lon1: number,
+    lat1: number,
+    lon2: number,
+    lat2: number,
+    profundidad = 0,
+  ) => {
+    const [x1, y1] = aMetrosLocales(lon1, lat1, origen);
+    const [x2, y2] = aMetrosLocales(lon2, lat2, origen);
+    if (Math.hypot(x2 - x1, y2 - y1) > LADO_MAX_LLENADO_M && profundidad < 8) {
+      const lonMedio = (lon1 + lon2) / 2;
+      const latMedio = (lat1 + lat2) / 2;
+      agregarLinea(lon1, lat1, lonMedio, latMedio, profundidad + 1);
+      agregarLinea(lonMedio, latMedio, lon2, lat2, profundidad + 1);
+      return;
+    }
+    const z1 = elevacion(lon1, lat1) + DESPLAZAMIENTO_LINEA_M + 1.2;
+    const z2 = elevacion(lon2, lat2) + DESPLAZAMIENTO_LINEA_M + 1.2;
+    posLinea.push(x1, y1, z1, x2, y2, z2);
+    colLinea.push(cBorde.r, cBorde.g, cBorde.b, cBorde.r, cBorde.g, cBorde.b);
+  };
+
+  for (const feature of features) {
+    if (feature.properties.layer !== "012") continue;
+    const poligonos = poligonosDeFeature(feature);
+    for (const poligono of poligonos) {
+      const anillos = poligono.map(anilloAbierto).filter((a) => a.length >= 3);
+      if (!anillos.length) continue;
+      const contorno = anillos[0];
+      const huecos = anillos.slice(1);
+      const todos: [number, number][] = [...contorno, ...huecos.flat()];
+      const locales = todos.map(([lon, lat]) => aMetrosLocales(lon, lat, origen));
+      const vecContorno = contorno.map(
+        (_, i) => new Vector2(locales[i][0], locales[i][1]),
+      );
+      let offset = contorno.length;
+      const vecHuecos = huecos.map((h) => {
+        const arr = h.map(
+          (_, j) => new Vector2(locales[offset + j][0], locales[offset + j][1]),
+        );
+        offset += h.length;
+        return arr;
+      });
+      const caras = ShapeUtils.triangulateShape(vecContorno, vecHuecos);
+      const puntos: PuntoRelleno[] = todos.map(([lon, lat], idx) => ({
+        lon,
+        lat,
+        x: locales[idx][0],
+        y: locales[idx][1],
+      }));
+      const triangulos: [PuntoRelleno, PuntoRelleno, PuntoRelleno][] = [];
+      for (const [ia, ib, ic] of caras) {
+        subdividirTriangulo(puntos[ia], puntos[ib], puntos[ic], triangulos);
+      }
+      for (const triangulo of triangulos) {
+        for (const punto of triangulo) {
+          posRelleno.push(
+            punto.x,
+            punto.y,
+            elevacion(punto.lon, punto.lat) + DESPLAZAMIENTO_LLENADO_M + 0.8,
+          );
+          colRelleno.push(cRelleno.r, cRelleno.g, cRelleno.b);
+        }
+      }
+      for (const anillo of anillos) {
+        for (let i = 0; i < anillo.length; i++) {
+          const [lon1, lat1] = anillo[i];
+          const [lon2, lat2] = anillo[(i + 1) % anillo.length];
+          agregarLinea(lon1, lat1, lon2, lat2);
+        }
+      }
+    }
+  }
+
+  const [ox, oy] = lonLatAMercator(origen[0], origen[1]);
+  return {
+    rellenos: posRelleno.length
+      ? {
+          positions: new Float32Array(posRelleno),
+          colors: new Float32Array(colRelleno),
+        }
+      : null,
+    lineas: posLinea.length
+      ? {
+          positions: new Float32Array(posLinea),
+          colors: new Float32Array(colLinea),
+        }
+      : null,
+    origenMercator: [ox, oy],
+    escalaMercator: metrosAMercator(origen[1]),
+  };
+}
