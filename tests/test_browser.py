@@ -1127,6 +1127,71 @@ class TestNavegador(unittest.TestCase):
         s.esperar("document.getElementById('anio').textContent === '1575'", timeout=15)
         self.assertEqual(s.errores_js(), [])
 
+    def test_nuevas_herramientas_tema_comparacion_tour_png_y_atajos(self):
+        s = self.sesion
+        s.esperar("document.getElementById('anio')?.textContent === '1575'", timeout=12)
+        s.esperar("Number(document.getElementById('mapa').dataset.edificios) > 0")
+
+        tema_inicial = s.eval("document.documentElement.dataset.theme")
+        s.eval("document.getElementById('btn-tema').click()")
+        s.esperar(
+            f"document.documentElement.dataset.theme !== {json.dumps(tema_inicial)}"
+        )
+        tema_final = s.eval("document.documentElement.dataset.theme")
+        self.assertEqual(
+            s.eval("localStorage.getItem('sihca-tema')"),
+            "oscuro" if tema_final == "dark" else "claro",
+        )
+
+        s.eval("document.getElementById('btn-comparar').click()")
+        s.esperar("document.getElementById('panel-comparar') !== null")
+        self.assertNotEqual(s.eval("document.getElementById('selector-comparacion').value"), "0")
+        s.eval("document.getElementById('chk-huella-fantasma').click()")
+        s.esperar("document.getElementById('chk-huella-fantasma').checked")
+
+        s.eval("document.getElementById('btn-vista-dividida').click()")
+        s.esperar("document.querySelector('.vista-dividida') !== null")
+        self.assertTrue(s.eval("document.getElementById('btn-exportar-png').disabled"))
+
+        s.eval("document.querySelector('.vista-divisor').focus()")
+        s.pulsar_tecla("ArrowRight")
+        s.pump(0.2)
+        self.assertEqual(s.eval("document.getElementById('anio').textContent"), "1575")
+        self.assertGreater(
+            s.eval("parseFloat(document.querySelector('.vista-divisor').style.left)"), 50
+        )
+
+        s.eval("document.querySelector('.vista-cerrar').click()")
+        s.esperar("!document.querySelector('.vista-dividida')")
+        s.eval("document.getElementById('btn-comparar').click()")
+        s.esperar("document.getElementById('panel-comparar') === null")
+
+        s.eval("document.getElementById('btn-tour').click()")
+        s.esperar("!!document.getElementById('tour-tarjeta')", timeout=8)
+        s.esperar("parseFloat(document.getElementById('mapa').dataset.pitch) > 40", timeout=20)
+        s.eval("document.getElementById('btn-tour').click()")
+        s.esperar("!document.getElementById('tour-tarjeta')", timeout=8)
+
+        s.eval(
+            "window.__png=''; HTMLAnchorElement.prototype.click = function(){"
+            " window.__png = this.download; };"
+        )
+        s.eval("document.getElementById('btn-exportar-png').click()")
+        s.esperar("window.__png.length > 0", timeout=8)
+        self.assertTrue(s.eval("window.__png").endswith(".png"))
+        s.esperar("!document.getElementById('btn-exportar-png').disabled", timeout=8)
+
+        s.eval(
+            "(() => { const btn = document.getElementById('btn-3d'); btn.focus();"
+            " btn.dispatchEvent(new KeyboardEvent('keydown', {key: ' ', bubbles: true, cancelable: true})); })()"
+        )
+        s.pump(0.2)
+        self.assertEqual(
+            s.eval("document.getElementById('btn-play').textContent"), "▶ Reproducir"
+        )
+        self.assertEqual(s.eval("document.getElementById('anio').textContent"), "1575")
+        self.assertEqual(s.errores_js(), [])
+
     def test_sin_webgl_muestra_aviso(self):
         s = SesionNavegador(self.servidor.url, ("--disable-webgl", "--disable-webgl2"))
         try:

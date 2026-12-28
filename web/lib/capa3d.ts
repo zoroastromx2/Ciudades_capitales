@@ -254,7 +254,6 @@ export class CapaManzanas3D implements CustomLayerInterface {
     this.resaltadoMesh.visible = false;
     this.resaltadoMesh.frustumCulled = false;
     this.resaltadoMesh.renderOrder = 3;
-    this.aplicarTema();
     this.mesh.add(this.resaltadoMesh);
 
     this.materialRellenos = new THREE.MeshBasicMaterial({
@@ -314,6 +313,7 @@ export class CapaManzanas3D implements CustomLayerInterface {
     this.fantasmaLineasMesh.visible = false;
     this.fantasmaLineasMesh.renderOrder = 2.4;
     this.scene.add(this.fantasmaLineasMesh);
+    this.aplicarTema();
   }
 
   render(_gl: WebGL2RenderingContext, options: CustomRenderMethodInput): void {
@@ -481,9 +481,11 @@ export class CapaManzanas3D implements CustomLayerInterface {
       this.materialResaltado.color.setHex(oscuro ? 0xe88a62 : 0xd8653a);
     }
     if (this.materialFantasmaRellenos) {
+      this.materialFantasmaRellenos.color.setHex(oscuro ? 0xdb7c54 : 0xb5532f);
       this.materialFantasmaRellenos.opacity = oscuro ? 0.28 : 0.2;
     }
     if (this.materialFantasmaLineas) {
+      this.materialFantasmaLineas.color.setHex(oscuro ? 0xf2a988 : 0x8f2f1f);
       this.materialFantasmaLineas.opacity = oscuro ? 0.85 : 0.72;
     }
   }

@@ -84,6 +84,103 @@ function lineasDeFeature(feature: Feature): Posicion[][] {
   return [];
 }
 
+function agregarLineaSubdividida(
+  posLinea: number[],
+  colLinea: number[],
+  lon1: number,
+  lat1: number,
+  lon2: number,
+  lat2: number,
+  color: Color,
+  origen: LonLat,
+  elevacion: (lon: number, lat: number) => number,
+  zOffset: number,
+  profundidad = 0,
+): void {
+  const [x1, y1] = aMetrosLocales(lon1, lat1, origen);
+  const [x2, y2] = aMetrosLocales(lon2, lat2, origen);
+  if (Math.hypot(x2 - x1, y2 - y1) > LADO_MAX_LLENADO_M && profundidad < 8) {
+    const lonMedio = (lon1 + lon2) / 2;
+    const latMedio = (lat1 + lat2) / 2;
+    agregarLineaSubdividida(
+      posLinea, colLinea, lon1, lat1, lonMedio, latMedio,
+      color, origen, elevacion, zOffset, profundidad + 1,
+    );
+    agregarLineaSubdividida(
+      posLinea, colLinea, lonMedio, latMedio, lon2, lat2,
+      color, origen, elevacion, zOffset, profundidad + 1,
+    );
+    return;
+  }
+  const z1 = elevacion(lon1, lat1) + zOffset;
+  const z2 = elevacion(lon2, lat2) + zOffset;
+  posLinea.push(x1, y1, z1, x2, y2, z2);
+  colLinea.push(color.r, color.g, color.b, color.r, color.g, color.b);
+}
+
+function agregarPoligono(
+  poligono: Posicion[][],
+  origen: LonLat,
+  elevacion: (lon: number, lat: number) => number,
+  zRelleno: number,
+  zLinea: number,
+  colorRelleno: Color,
+  colorBorde: Color,
+  posRelleno: number[],
+  colRelleno: number[],
+  posLinea: number[],
+  colLinea: number[],
+): void {
+  const anillos = poligono.map(anilloAbierto).filter((a) => a.length >= 3);
+  if (!anillos.length) return;
+  const contorno = anillos[0];
+  const huecos = anillos.slice(1);
+  const todos: [number, number][] = [...contorno, ...huecos.flat()];
+  const locales = todos.map(([lon, lat]) => aMetrosLocales(lon, lat, origen));
+  const vecContorno = contorno.map(
+    (_, i) => new Vector2(locales[i][0], locales[i][1]),
+  );
+  let offset = contorno.length;
+  const vecHuecos = huecos.map((h) => {
+    const arr = h.map(
+      (_, j) => new Vector2(locales[offset + j][0], locales[offset + j][1]),
+    );
+    offset += h.length;
+    return arr;
+  });
+  const caras = ShapeUtils.triangulateShape(vecContorno, vecHuecos);
+  const puntos: PuntoRelleno[] = todos.map(([lon, lat], idx) => ({
+    lon,
+    lat,
+    x: locales[idx][0],
+    y: locales[idx][1],
+  }));
+  const triangulos: [PuntoRelleno, PuntoRelleno, PuntoRelleno][] = [];
+  for (const [ia, ib, ic] of caras) {
+    subdividirTriangulo(puntos[ia], puntos[ib], puntos[ic], triangulos);
+  }
+  for (const triangulo of triangulos) {
+    for (const punto of triangulo) {
+      posRelleno.push(
+        punto.x,
+        punto.y,
+        elevacion(punto.lon, punto.lat) + zRelleno,
+      );
+      colRelleno.push(colorRelleno.r, colorRelleno.g, colorRelleno.b);
+    }
+  }
+  for (const anillo of anillos) {
+    for (let i = 0; i < anillo.length; i++) {
+      const [lon1, lat1] = anillo[i];
+      const [lon2, lat2] = anillo[(i + 1) % anillo.length];
+      agregarLineaSubdividida(
+        posLinea, colLinea, lon1, lat1, lon2, lat2,
+        colorBorde, origen, elevacion, zLinea,
+      );
+    }
+  }
+}
+
 export function construirCapasVectoriales(
   features: Feature[],
   opciones: OpcionesCapasVectoriales,
@@ -97,29 +194,6 @@ export function construirCapasVectoriales(
   const colorRelleno = new Map<string, Color>();
   const colorBorde = new Map<string, Color>();
   const colorLinea = new Map<string, Color>();
-
-  const agregarLinea = (
-    lon1: number,
-    lat1: number,
-    lon2: number,
-    lat2: number,
-    color: Color,
-    profundidad = 0,
-  ) => {
-    const [x1, y1] = aMetrosLocales(lon1, lat1, origen);
-    const [x2, y2] = aMetrosLocales(lon2, lat2, origen);
-    if (Math.hypot(x2 - x1, y2 - y1) > LADO_MAX_LLENADO_M && profundidad < 8) {
-      const lonMedio = (lon1 + lon2) / 2;
-      const latMedio = (lat1 + lat2) / 2;
-      agregarLinea(lon1, lat1, lonMedio, latMedio, color, profundidad + 1);
-      agregarLinea(lonMedio, latMedio, lon2, lat2, color, profundidad + 1);
-      return;
-    }
-    const z1 = elevacion(lon1, lat1) + DESPLAZAMIENTO_LINEA_M;
-    const z2 = elevacion(lon2, lat2) + DESPLAZAMIENTO_LINEA_M;
-    posLinea.push(x1, y1, z1, x2, y2, z2);
-    colLinea.push(color.r, color.g, color.b, color.r, color.g, color.b);
-  };
 
   for (const feature of features) {
     const props = feature.properties;
@@ -138,51 +212,12 @@ export function construirCapasVectoriales(
       const cBorde = colorBorde.get(layer) ?? new Color(p.borde);
       colorBorde.set(layer, cBorde);
       for (const poligono of poligonos) {
-        const anillos = poligono.map(anilloAbierto).filter((a) => a.length >= 3);
-        if (!anillos.length) continue;
-        const contorno = anillos[0];
-        const huecos = anillos.slice(1);
-        const todos: [number, number][] = [...contorno, ...huecos.flat()];
-        const locales = todos.map(([lon, lat]) => aMetrosLocales(lon, lat, origen));
-        const vecContorno = contorno.map(
-          (_, i) => new Vector2(locales[i][0], locales[i][1]),
+        agregarPoligono(
+          poligono, origen, elevacion,
+          DESPLAZAMIENTO_LLENADO_M, DESPLAZAMIENTO_LINEA_M,
+          cRelleno, cBorde,
+          posRelleno, colRelleno, posLinea, colLinea,
         );
-        let offset = contorno.length;
-        const vecHuecos = huecos.map((h) => {
-          const arr = h.map(
-            (_, j) => new Vector2(locales[offset + j][0], locales[offset + j][1]),
-          );
-          offset += h.length;
-          return arr;
-        });
-        const caras = ShapeUtils.triangulateShape(vecContorno, vecHuecos);
-        const puntos: PuntoRelleno[] = todos.map(([lon, lat], idx) => ({
-          lon,
-          lat,
-          x: locales[idx][0],
-          y: locales[idx][1],
-        }));
-        const triangulos: [PuntoRelleno, PuntoRelleno, PuntoRelleno][] = [];
-        for (const [ia, ib, ic] of caras) {
-          subdividirTriangulo(puntos[ia], puntos[ib], puntos[ic], triangulos);
-        }
-        for (const triangulo of triangulos) {
-          for (const punto of triangulo) {
-            posRelleno.push(
-              punto.x,
-              punto.y,
-              elevacion(punto.lon, punto.lat) + DESPLAZAMIENTO_LLENADO_M,
-            );
-            colRelleno.push(cRelleno.r, cRelleno.g, cRelleno.b);
-          }
-        }
-        for (const anillo of anillos) {
-          for (let i = 0; i < anillo.length; i++) {
-            const [lon1, lat1] = anillo[i];
-            const [lon2, lat2] = anillo[(i + 1) % anillo.length];
-            agregarLinea(lon1, lat1, lon2, lat2, cBorde);
-          }
-        }
       }
       continue;
     }
@@ -198,7 +233,10 @@ export function construirCapasVectoriales(
         for (let i = 0; i < linea.length - 1; i++) {
           const [lon1, lat1] = linea[i];
           const [lon2, lat2] = linea[i + 1];
-          agregarLinea(lon1, lat1, lon2, lat2, cLinea);
+          agregarLineaSubdividida(
+            posLinea, colLinea, lon1, lat1, lon2, lat2,
+            cLinea, origen, elevacion, DESPLAZAMIENTO_LINEA_M,
+          );
         }
       }
     }
@@ -247,77 +285,15 @@ export function construirHuellaFantasma(
   const cRelleno = new Color(colorRelleno);
   const cBorde = new Color(colorBorde);
 
-  const agregarLinea = (
-    lon1: number,
-    lat1: number,
-    lon2: number,
-    lat2: number,
-    profundidad = 0,
-  ) => {
-    const [x1, y1] = aMetrosLocales(lon1, lat1, origen);
-    const [x2, y2] = aMetrosLocales(lon2, lat2, origen);
-    if (Math.hypot(x2 - x1, y2 - y1) > LADO_MAX_LLENADO_M && profundidad < 8) {
-      const lonMedio = (lon1 + lon2) / 2;
-      const latMedio = (lat1 + lat2) / 2;
-      agregarLinea(lon1, lat1, lonMedio, latMedio, profundidad + 1);
-      agregarLinea(lonMedio, latMedio, lon2, lat2, profundidad + 1);
-      return;
-    }
-    const z1 = elevacion(lon1, lat1) + DESPLAZAMIENTO_LINEA_M + 1.2;
-    const z2 = elevacion(lon2, lat2) + DESPLAZAMIENTO_LINEA_M + 1.2;
-    posLinea.push(x1, y1, z1, x2, y2, z2);
-    colLinea.push(cBorde.r, cBorde.g, cBorde.b, cBorde.r, cBorde.g, cBorde.b);
-  };
-
   for (const feature of features) {
     if (feature.properties.layer !== "012") continue;
-    const poligonos = poligonosDeFeature(feature);
-    for (const poligono of poligonos) {
-      const anillos = poligono.map(anilloAbierto).filter((a) => a.length >= 3);
-      if (!anillos.length) continue;
-      const contorno = anillos[0];
-      const huecos = anillos.slice(1);
-      const todos: [number, number][] = [...contorno, ...huecos.flat()];
-      const locales = todos.map(([lon, lat]) => aMetrosLocales(lon, lat, origen));
-      const vecContorno = contorno.map(
-        (_, i) => new Vector2(locales[i][0], locales[i][1]),
+    for (const poligono of poligonosDeFeature(feature)) {
+      agregarPoligono(
+        poligono, origen, elevacion,
+        DESPLAZAMIENTO_LLENADO_M + 0.8, DESPLAZAMIENTO_LINEA_M + 1.2,
+        cRelleno, cBorde,
+        posRelleno, colRelleno, posLinea, colLinea,
       );
-      let offset = contorno.length;
-      const vecHuecos = huecos.map((h) => {
-        const arr = h.map(
-          (_, j) => new Vector2(locales[offset + j][0], locales[offset + j][1]),
-        );
-        offset += h.length;
-        return arr;
-      });
-      const caras = ShapeUtils.triangulateShape(vecContorno, vecHuecos);
-      const puntos: PuntoRelleno[] = todos.map(([lon, lat], idx) => ({
-        lon,
-        lat,
-        x: locales[idx][0],
-        y: locales[idx][1],
-      }));
-      const triangulos: [PuntoRelleno, PuntoRelleno, PuntoRelleno][] = [];
-      for (const [ia, ib, ic] of caras) {
-        subdividirTriangulo(puntos[ia], puntos[ib], puntos[ic], triangulos);
-      }
-      for (const triangulo of triangulos) {
-        for (const punto of triangulo) {
-          posRelleno.push(
-            punto.x,
-            punto.y,
-            elevacion(punto.lon, punto.lat) + DESPLAZAMIENTO_LLENADO_M + 0.8,
-          );
-          colRelleno.push(cRelleno.r, cRelleno.g, cRelleno.b);
-        }
-      }
-      for (const anillo of anillos) {
-        for (let i = 0; i < anillo.length; i++) {
-          const [lon1, lat1] = anillo[i];
-          const [lon2, lat2] = anillo[(i + 1) % anillo.length];
-          agregarLinea(lon1, lat1, lon2, lat2);
-        }
-      }
     }
   }
 

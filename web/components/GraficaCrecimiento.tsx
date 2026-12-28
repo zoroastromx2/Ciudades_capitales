@@ -108,6 +108,7 @@ export default function GraficaCrecimiento({
                 onKeyDown={(e) => {
                   if (e.key === "Enter" || e.key === " ") {
                     e.preventDefault();
+                    e.stopPropagation();
                     onSeleccionarCorte(punto.idx);
                   }
                 }}

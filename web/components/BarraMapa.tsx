@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 import { calcularDeltaEntreCortes, formatearSigno } from "@/lib/crecimiento";
 import type { ParadaTour } from "@/lib/recorrido";
 import type { CorteMeta } from "@/lib/tipos";
@@ -48,11 +48,11 @@ export default function BarraMapa({
   onExportarPng,
   exportando,
 }: Props) {
-  const popoverRef = useRef<HTMLDivElement>(null);
   const actual = cortes[idxActual];
   const referencia = cortes[idxComparacion];
+  const mismoCorte = idxComparacion === idxActual;
   const delta =
-    actual && referencia && idxComparacion !== idxActual
+    actual && referencia && !mismoCorte
       ? calcularDeltaEntreCortes(actual, referencia)
       : null;
 
@@ -107,8 +107,12 @@ export default function BarraMapa({
           id="btn-exportar-png"
           type="button"
           className="barra-btn"
-          disabled={exportando}
-          title="Exportar vista actual como PNG"
+          disabled={exportando || vistaDividida}
+          title={
+            vistaDividida
+              ? "Cierra la vista dividida para exportar"
+              : "Exportar vista actual como PNG"
+          }
           onClick={onExportarPng}
         >
           <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -122,7 +126,6 @@ export default function BarraMapa({
 
       {compararAbierto && hayMultiplesCortes ? (
         <section
-          ref={popoverRef}
           id="panel-comparar"
           className="panel-comparar"
           role="dialog"
@@ -172,11 +175,12 @@ export default function BarraMapa({
           )}
 
           <div className="comparar-opciones">
-            <label className="capa">
+            <label className={`capa${mismoCorte ? " deshabilitado" : ""}`}>
               <input
                 id="chk-huella-fantasma"
                 type="checkbox"
-                checked={fantasmaActivo}
+                checked={fantasmaActivo && !mismoCorte}
+                disabled={mismoCorte}
                 onChange={onToggleFantasma}
               />
               <span className="muestra muestra-fantasma" />
@@ -188,6 +192,8 @@ export default function BarraMapa({
               type="button"
               className={`comparar-dividir${vistaDividida ? " activo" : ""}`}
               aria-pressed={vistaDividida}
+              disabled={mismoCorte}
+              title={mismoCorte ? "Elige un año distinto al actual para comparar" : undefined}
               onClick={onToggleVistaDividida}
             >
               {vistaDividida ? "Cerrar vista dividida" : "Abrir vista dividida"}

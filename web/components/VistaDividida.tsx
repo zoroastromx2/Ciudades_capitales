@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import * as maplibregl from "maplibre-gl";
 import { CapaManzanas3D } from "@/lib/capa3d";
+import { aplicarCamara, crearEmisorCamara, leerCamara, type CamaraEstado } from "@/lib/camara";
 import { construirCapasVectoriales } from "@/lib/capasVectoriales";
 import { rutaPublica } from "@/lib/datos";
 import { construirEdificiosSimulados } from "@/lib/edificios";
@@ -15,13 +16,6 @@ import type {
   Meta,
   TerrenoDem,
 } from "@/lib/tipos";
-
-export interface CamaraEstado {
-  center: [number, number];
-  zoom: number;
-  pitch: number;
-  bearing: number;
-}
 
 interface Props {
   meta: Meta;
@@ -38,6 +32,8 @@ interface Props {
   camara: CamaraEstado | null;
   onCambiarCamara: (cam: CamaraEstado) => void;
   onCerrar: () => void;
+  onFalloMapa?: (mensaje: string) => void;
+  onFalloMapaBase?: () => void;
 }
 
 export default function VistaDividida({
@@ -55,6 +51,8 @@ export default function VistaDividida({
   camara,
   onCambiarCamara,
   onCerrar,
+  onFalloMapa,
+  onFalloMapaBase,
 }: Props) {
   const [posicion, setPosicion] = useState(50);
   const [listo, setListo] = useState(0);
@@ -64,13 +62,31 @@ export default function VistaDividida({
   const capaRef = useRef<CapaManzanas3D | null>(null);
   const arrastrandoRef = useRef(false);
   const bloqueandoSyncRef = useRef(false);
+  const erroresBaseRef = useRef(0);
+  const baseCargadaRef = useRef(false);
+  const mostrarBaseRef = useRef(mostrarMapaBase);
   const onCambiarCamaraRef = useRef(onCambiarCamara);
+  const onFalloMapaRef = useRef(onFalloMapa);
+  const onFalloMapaBaseRef = useRef(onFalloMapaBase);
   const temaRef = useRef(tema);
   const camaraInicialRef = useRef(camara);
 
   useEffect(() => {
     onCambiarCamaraRef.current = onCambiarCamara;
   }, [onCambiarCamara]);
+
+  useEffect(() => {
+    onFalloMapaRef.current = onFalloMapa;
+  }, [onFalloMapa]);
+
+  useEffect(() => {
+    onFalloMapaBaseRef.current = onFalloMapaBase;
+  }, [onFalloMapaBase]);
+
+  useEffect(() => {
+    mostrarBaseRef.current = mostrarMapaBase;
+    if (mostrarMapaBase) erroresBaseRef.current = 0;
+  }, [mostrarMapaBase]);
 
   useEffect(() => {
     temaRef.current = tema;
@@ -115,10 +131,21 @@ export default function VistaDividida({
         fitBoundsOptions: { padding: 24 },
         attributionControl: false,
       });
-    } catch {
+    } catch (err) {
+      const detalle = err instanceof Error ? err.message : String(err);
+      onFalloMapaRef.current?.(
+        `No se pudo iniciar la vista dividida: el navegador no pudo crear otro mapa WebGL2 (${detalle}).`,
+      );
       return;
     }
     mapRef.current = map;
+
+    map.on("sourcedata", (e) => {
+      const ev = e as { sourceId?: string; tile?: unknown };
+      if (ev.sourceId !== "osm-ref" || !ev.tile) return;
+      baseCargadaRef.current = true;
+      erroresBaseRef.current = 0;
+    });
 
     map.on("load", () => {
       map.addSource("osm-ref", {
@@ -146,19 +173,29 @@ export default function VistaDividida({
       setListo((v) => v + 1);
     });
 
+    map.on("error", (e) => {
+      const ev = e as { sourceId?: string; error?: { name?: string } };
+      if (ev.sourceId !== "osm-ref" || !mostrarBaseRef.current) return;
+      if (baseCargadaRef.current || ev.error?.name === "AbortError") return;
+      erroresBaseRef.current += 1;
+      if (erroresBaseRef.current >= 3) {
+        erroresBaseRef.current = 0;
+        onFalloMapaBaseRef.current?.();
+      }
+    });
+
+    const emisorCamara = crearEmisorCamara(
+      () => (bloqueandoSyncRef.current ? null : leerCamara(map)),
+      (camaraActual) => onCambiarCamaraRef.current(camaraActual),
+    );
     map.on("move", (e) => {
       if (bloqueandoSyncRef.current) return;
       if (!e.originalEvent) return;
-      const c = map.getCenter();
-      onCambiarCamaraRef.current({
-        center: [c.lng, c.lat],
-        zoom: map.getZoom(),
-        pitch: map.getPitch(),
-        bearing: map.getBearing(),
-      });
+      emisorCamara.programar();
     });
 
     return () => {
+      emisorCamara.cancelar();
       capaRef.current = null;
       map.remove();
       mapRef.current = null;
@@ -168,22 +205,12 @@ export default function VistaDividida({
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !camara || !listo) return;
-    const c = map.getCenter();
-    const dif =
-      Math.abs(c.lng - camara.center[0]) +
-      Math.abs(c.lat - camara.center[1]) +
-      Math.abs(map.getZoom() - camara.zoom) +
-      Math.abs(map.getPitch() - camara.pitch) +
-      Math.abs(map.getBearing() - camara.bearing);
-    if (dif < 1e-4) return;
     bloqueandoSyncRef.current = true;
-    map.jumpTo({
-      center: camara.center,
-      zoom: camara.zoom,
-      pitch: camara.pitch,
-      bearing: camara.bearing,
-    });
-    bloqueandoSyncRef.current = false;
+    try {
+      aplicarCamara(map, camara);
+    } finally {
+      bloqueandoSyncRef.current = false;
+    }
   }, [camara, listo]);
 
   useEffect(() => {
@@ -232,34 +259,38 @@ export default function VistaDividida({
   useEffect(() => {
     const capa = capaRef.current;
     if (!listo || !capa) return;
-    const origen: [number, number] = [
-      (meta.bounds[0][1] + meta.bounds[1][1]) / 2,
-      (meta.bounds[0][0] + meta.bounds[1][0]) / 2,
-    ];
-    const factorBase = relieve && terreno && !mostrarMapaBase ? factorRelieve : 0;
-    const elevacionBase =
-      factorBase > 0 && terreno
-        ? (lon: number, lat: number) =>
-            (muestrearElevacion(terreno, lon, lat) - terreno.elevacionBase) * factorBase
-        : undefined;
-    if (!datosRefCorte || !capasVisibles.has("012")) {
-      capa.setDatos(null);
-    } else {
-      const edificios = construirEdificiosSimulados(
-        datosRefCorte.features,
-        { origen, exageracion, anio: corteRef.anio, elevacionBase },
-        `${meta.localidad}:ref:${corteRef.anio}`,
-      );
-      capa.setDatos(edificios, false);
-    }
-    const capasPorLayer = new Map(corteRef.capas.map((c) => [c.layer, c]));
-    const vectorial = construirCapasVectoriales(datosRefCorte?.features ?? [], {
-      origen,
-      capasVisibles,
-      capasPorLayer,
-      elevacion: elevacionBase ?? (() => 0),
-    });
-    capa.setCapasVectoriales(vectorial);
+    const id = window.setTimeout(() => {
+      if (capaRef.current !== capa) return;
+      const origen: [number, number] = [
+        (meta.bounds[0][1] + meta.bounds[1][1]) / 2,
+        (meta.bounds[0][0] + meta.bounds[1][0]) / 2,
+      ];
+      const factorBase = relieve && terreno && !mostrarMapaBase ? factorRelieve : 0;
+      const elevacionBase =
+        factorBase > 0 && terreno
+          ? (lon: number, lat: number) =>
+              (muestrearElevacion(terreno, lon, lat) - terreno.elevacionBase) * factorBase
+          : undefined;
+      if (!datosRefCorte || !capasVisibles.has("012")) {
+        capa.setDatos(null);
+      } else {
+        const edificios = construirEdificiosSimulados(
+          datosRefCorte.features,
+          { origen, exageracion, anio: corteRef.anio, elevacionBase },
+          `${meta.localidad}:ref:${corteRef.anio}`,
+        );
+        capa.setDatos(edificios, false);
+      }
+      const capasPorLayer = new Map(corteRef.capas.map((c) => [c.layer, c]));
+      const vectorial = construirCapasVectoriales(datosRefCorte?.features ?? [], {
+        origen,
+        capasVisibles,
+        capasPorLayer,
+        elevacion: elevacionBase ?? (() => 0),
+      });
+      capa.setCapasVectoriales(vectorial);
+    }, 40);
+    return () => window.clearTimeout(id);
   }, [
     datosRefCorte,
     corteRef,
@@ -281,6 +312,17 @@ export default function VistaDividida({
     setPosicion(Math.max(10, Math.min(90, pct)));
   };
 
+  const anioRef = Number(corteRef.anio);
+  const anioAct = Number(anioActual);
+  const etiquetaRef =
+    Number.isFinite(anioRef) && Number.isFinite(anioAct)
+      ? anioRef < anioAct
+        ? "Antes"
+        : anioRef > anioAct
+          ? "Después"
+          : "Referencia"
+      : "Referencia";
+
   return (
     <div ref={contenedorRef} className="vista-dividida" aria-label="Comparación lado a lado">
       <div
@@ -290,7 +332,7 @@ export default function VistaDividida({
         <div ref={mapaDivRef} className="vista-dividida-mapa" />
       </div>
 
-      <span className="vista-etiqueta izq">Antes · {corteRef.anio}</span>
+      <span className="vista-etiqueta izq">{etiquetaRef} · {corteRef.anio}</span>
       <span className="vista-etiqueta der">Actual · {anioActual}</span>
 
       <button
@@ -330,9 +372,11 @@ export default function VistaDividida({
         onKeyDown={(e) => {
           if (e.key === "ArrowLeft") {
             e.preventDefault();
+            e.stopPropagation();
             setPosicion((p) => Math.max(10, p - 4));
           } else if (e.key === "ArrowRight") {
             e.preventDefault();
+            e.stopPropagation();
             setPosicion((p) => Math.min(90, p + 4));
           }
         }}

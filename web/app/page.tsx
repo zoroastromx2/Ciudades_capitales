@@ -6,8 +6,9 @@ import FichaEdificio from "@/components/FichaEdificio";
 import Mapa3D, { type EnfoqueMapa, type TourDestino } from "@/components/Mapa3D";
 import PanelCapas from "@/components/PanelCapas";
 import PanelCortes from "@/components/PanelCortes";
-import VistaDividida, { type CamaraEstado } from "@/components/VistaDividida";
+import VistaDividida from "@/components/VistaDividida";
 import type { EntradaBusqueda } from "@/lib/busqueda";
+import type { CamaraEstado } from "@/lib/camara";
 import {
   cargarBusqueda,
   cargarCiudades,
@@ -75,6 +76,11 @@ export default function Home() {
   const [fantasmaActivo, setFantasmaActivo] = useState(false);
   const [vistaDividida, setVistaDividida] = useState(false);
   const [idxComparacion, setIdxComparacion] = useState(0);
+  const idxComparacionRef = useRef(0);
+  const cambiarIdxComparacion = useCallback((nuevo: number) => {
+    idxComparacionRef.current = nuevo;
+    setIdxComparacion(nuevo);
+  }, []);
   const [comparacionCargada, setComparacionCargada] = useState<{
     clave: string;
     fc: FeatureCollection;
@@ -158,7 +164,6 @@ export default function Home() {
       const estadoUrl = !aplicoUrlInicialRef.current
         ? estadoDesdeUrl(window.location.search)
         : null;
-      aplicoUrlInicialRef.current = true;
       const idxInicial =
         estadoUrl?.anio
           ? Math.max(0, m.cortes.findIndex((c) => c.anio === estadoUrl.anio))
@@ -188,16 +193,23 @@ export default function Home() {
       setDatos(fc);
       setIdx(idxInicial);
       setIndiceSlider(idxInicial);
-      setIdxComparacion(idxInicial > 0 ? idxInicial - 1 : 0);
+      cambiarIdxComparacion(
+        m.cortes.length > 1 ? (idxInicial > 0 ? idxInicial - 1 : 1) : 0,
+      );
       setComparacionCargada(null);
       setFantasmaActivo(false);
       setVistaDividida(false);
+      setCamaraSync(null);
+      setCamaraExterna(null);
       setCompararAbierto(false);
       setTourActivo(false);
       setIdxParada(0);
       setTourDestino(null);
+      setExportando(false);
+      setExportarNonce(0);
       corteActualRef.current = idxInicial;
       setCargando(false);
+      aplicoUrlInicialRef.current = true;
       const vecino = m.cortes[idxInicial + 1] ?? m.cortes[idxInicial - 1];
       if (vecino) {
         precargarCorte(id, vecino.corte)
@@ -223,7 +235,7 @@ export default function Home() {
     } finally {
       if (abortoCiudadRef.current === controller) abortoCiudadRef.current = null;
     }
-  }, [precargarCorte]);
+  }, [precargarCorte, cambiarIdxComparacion]);
 
   useEffect(() => {
     let cancelado = false;
@@ -284,6 +296,8 @@ export default function Home() {
   }, []);
 
   const irACorte = useCallback(async (indice: number, metaUsada: Meta): Promise<boolean> => {
+    // idxComparacionRef permite limpiar la comparación sin recrear este callback.
+    // (El estado visual se actualiza en el bloque de éxito).
     const objetivo = metaUsada.cortes[indice];
     if (!objetivo) return false;
     const localidad = metaUsada.localidad;
@@ -309,6 +323,12 @@ export default function Home() {
       if (ciudadActualRef.current !== localidad) return false;
       setDatos(fc);
       setIdx(indice);
+      if (indice === idxComparacionRef.current) {
+        setFantasmaActivo(false);
+        setVistaDividida(false);
+        setCamaraSync(null);
+        setCamaraExterna(null);
+      }
       corteActualRef.current = indice;
       podarCache(indice, metaUsada);
       setError(null);
@@ -435,7 +455,11 @@ export default function Home() {
       .then((fc) => {
         if (!cancelado) setComparacionCargada({ clave: claveComparacion, fc });
       })
-      .catch(() => undefined);
+      .catch(() => {
+        if (!cancelado && !controller.signal.aborted) {
+          setAviso("No se pudo cargar el corte de comparación.");
+        }
+      });
     return () => {
       cancelado = true;
       controller.abort();
@@ -499,25 +523,28 @@ export default function Home() {
   }, []);
 
   const iniciarExportarPng = useCallback(() => {
-    if (exportando) return;
+    if (exportando || vistaDividida) return;
+    setError(null);
     setExportando(true);
     setExportarNonce((n) => n + 1);
-  }, [exportando]);
+  }, [exportando, vistaDividida]);
 
   // Global keyboard shortcuts (ignored inside editable form controls).
   useEffect(() => {
     if (!meta) return;
     const alPresionar = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
+      if (e.defaultPrevented) return;
+      if (document.querySelector("dialog[open]")) return;
+      const control = e.target instanceof Element ? e.target : null;
       if (
-        target &&
-        (target.tagName === "INPUT" ||
-          target.tagName === "SELECT" ||
-          target.tagName === "TEXTAREA" ||
-          target.isContentEditable)
+        control?.closest(
+          "input, select, textarea, button, a, summary, [contenteditable], [role='button'], [role='separator'], [role='slider'], [role='dialog']",
+        )
       ) {
         return;
       }
+      if (target?.isContentEditable) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === "ArrowLeft") {
         e.preventDefault();
@@ -676,6 +703,7 @@ export default function Home() {
           onCancelarTour={tourActivo ? cancelarTour : undefined}
           onExportarFin={(archivo, err) => {
             setExportando(false);
+            setError(null);
             if (err) setError(`No se pudo exportar PNG: ${err}`);
             else if (archivo) mostrarAvisoTemporal(`Imagen guardada: ${archivo}`);
           }}
@@ -695,7 +723,21 @@ export default function Home() {
             factorRelieve={factorRelieve}
             camara={camaraSync}
             onCambiarCamara={setCamaraExterna}
-            onCerrar={() => setVistaDividida(false)}
+            onCerrar={() => {
+              setVistaDividida(false);
+              setCamaraSync(null);
+              setCamaraExterna(null);
+            }}
+            onFalloMapa={(mensaje) => {
+              setVistaDividida(false);
+              setCamaraSync(null);
+              setCamaraExterna(null);
+              setAviso(mensaje);
+            }}
+            onFalloMapaBase={() => {
+              setMostrarMapaBase(false);
+              setAviso("No se pudo cargar el mapa base; se muestra el relieve local.");
+            }}
           />
         ) : null}
         <BarraMapa
@@ -704,13 +746,31 @@ export default function Home() {
           compararAbierto={compararAbierto}
           onToggleComparar={() => setCompararAbierto((v) => !v)}
           fantasmaActivo={fantasmaActivo}
-          onToggleFantasma={() => setFantasmaActivo((v) => !v)}
+          onToggleFantasma={() => {
+            if (idxComparacion === idx) return;
+            setFantasmaActivo((v) => !v);
+          }}
           idxComparacion={idxComparacion}
-          onCambiarIdxComparacion={setIdxComparacion}
+          onCambiarIdxComparacion={(nuevo) => {
+            cambiarIdxComparacion(nuevo);
+            if (nuevo === idx) {
+              setFantasmaActivo(false);
+              setVistaDividida(false);
+              setCamaraSync(null);
+              setCamaraExterna(null);
+            }
+          }}
           vistaDividida={vistaDividida}
           onToggleVistaDividida={() => {
+            if (idxComparacion === idx) return;
             setTourActivo(false);
-            setVistaDividida((v) => !v);
+            if (vistaDividida) {
+              setVistaDividida(false);
+              setCamaraSync(null);
+              setCamaraExterna(null);
+            } else {
+              setVistaDividida(true);
+            }
           }}
           tourActivo={tourActivo}
           paradaActual={paradasTour[idxParada] ?? null}

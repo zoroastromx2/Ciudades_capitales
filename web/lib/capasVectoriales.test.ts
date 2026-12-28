@@ -4,6 +4,7 @@ import {
   DESPLAZAMIENTO_LLENADO_M,
   DESPLAZAMIENTO_LINEA_M,
   construirCapasVectoriales,
+  construirHuellaFantasma,
 } from "./capasVectoriales";
 import type { CapaMeta, Feature } from "./tipos";
 
@@ -193,5 +194,23 @@ describe("construirCapasVectoriales", () => {
     expect(datos.lineas).toBeNull();
     expect(datos.origenMercator[0]).toBeCloseTo(0.2158, 3);
     expect(datos.escalaMercator).toBeGreaterThan(0);
+  });
+
+  it("construye la huella fantasma solo con manzanas y el color pedido", () => {
+    const datos = construirHuellaFantasma(
+      [poligono("012"), poligono("100")],
+      { origen, elevacion: () => 10, colorRelleno: "#ffffff", colorBorde: "#ffffff" },
+    );
+    expect(datos.rellenos).not.toBeNull();
+    expect(datos.lineas).not.toBeNull();
+    expect(datos.rellenos!.positions[2]).toBeCloseTo(
+      10 + DESPLAZAMIENTO_LLENADO_M + 0.8,
+      5,
+    );
+    expect(datos.lineas!.positions[2]).toBeCloseTo(
+      10 + DESPLAZAMIENTO_LINEA_M + 1.2,
+      5,
+    );
+    expect(Array.from(datos.rellenos!.colors).every((v) => v === 1)).toBe(true);
   });
 });

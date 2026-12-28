@@ -22,12 +22,17 @@ import {
   type DatosEdificios,
   type InfoEdificio,
 } from "@/lib/edificios";
+import {
+  aplicarCamara,
+  crearEmisorCamara,
+  leerCamara,
+  type CamaraEstado,
+} from "@/lib/camara";
 import { exportarMapaPng } from "@/lib/exportarPng";
 import { aMetrosLocales, metrosLocalesALonLat } from "@/lib/mercator";
 import type { ParadaTour } from "@/lib/recorrido";
 import type { Tema } from "@/lib/tema";
 import { construirTerreno, muestrearElevacion } from "@/lib/terreno";
-import type { CamaraEstado } from "@/components/VistaDividida";
 import type {
   CapaMeta,
   FeatureCollection,
@@ -154,6 +159,7 @@ export default function Mapa3D({
   const colisionPendienteRef = useRef(false);
   const zoomRefEtiquetasRef = useRef(0);
   const ultimoAnioAnimRef = useRef<string | null>(null);
+  const exportacionProcesadaRef = useRef(exportarNonce);
   const exageracionRef = useRef(exageracion);
   const [listo, setListo] = useState(0);
 
@@ -214,6 +220,12 @@ export default function Mapa3D({
   useEffect(() => {
     onExportarFinRef.current = onExportarFin;
   }, [onExportarFin]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!onCambiarCamara || !map || !listoRef.current) return;
+    onCambiarCamara(leerCamara(map));
+  }, [onCambiarCamara, listo]);
 
   const actualizarEtiquetas = useCallback((info: InfoCuadroEtiquetas) => {
     const { matrix, worldSize, ancho, alto, zoom, bearing, origenMercator, escalaMercator } = info;
@@ -423,19 +435,19 @@ export default function Mapa3D({
     map.on("moveend", marcarColision);
     map.on("rotate", marcarColision);
     map.on("resize", marcarColision);
+    const emisorCamara = crearEmisorCamara(
+      () =>
+        bloqueandoSyncRef.current || !onCambiarCamaraRef.current
+          ? null
+          : leerCamara(map),
+      (camara) => onCambiarCamaraRef.current?.(camara),
+    );
     map.on("move", (e) => {
       if (e.originalEvent) {
         onCancelarTourRef.current?.();
       }
       if (bloqueandoSyncRef.current || !onCambiarCamaraRef.current) return;
-      if (!e.originalEvent) return;
-      const c = map.getCenter();
-      onCambiarCamaraRef.current({
-        center: [c.lng, c.lat],
-        zoom: map.getZoom(),
-        pitch: map.getPitch(),
-        bearing: map.getBearing(),
-      });
+      emisorCamara.programar();
     });
 
     map.on("load", () => {
@@ -532,6 +544,7 @@ export default function Mapa3D({
     });
 
     return () => {
+      emisorCamara.cancelar();
       listoRef.current = false;
       capaRef.current = null;
       etiquetasRef.current = [];
@@ -674,7 +687,9 @@ export default function Mapa3D({
       const cambioAnio =
         ultimoAnioAnimRef.current !== null && ultimoAnioAnimRef.current !== anio;
       ultimoAnioAnimRef.current = anio;
-      capa.setDatos(edificios, animarTransicion && cambioAnio);
+      // Sin elevación (base z = 0) escalar z alrededor del origen es seguro;
+      // con terreno la base varía y el escalado absoluto hundiría los edificios.
+      capa.setDatos(edificios, animarTransicion && cambioAnio && !elevacionBase);
       colisionPendienteRef.current = true;
       onSeleccionarEdificioRef.current(null);
       if (contenedorRef.current) {
@@ -754,8 +769,10 @@ export default function Mapa3D({
         textoEl.textContent = dato.texto;
         el.appendChild(textoEl);
         el.style.setProperty("--acento-etiqueta", dato.color);
-        el.addEventListener("click", (ev) => {
-          ev.stopPropagation();
+        el.setAttribute("role", "button");
+        el.setAttribute("aria-label", `${dato.texto}. Acercar mapa`);
+        el.tabIndex = 0;
+        const activar = () => {
           const map = mapRef.current;
           if (!map) return;
           const [lon, lat] = metrosLocalesALonLat(dato.localX, dato.localY, origen);
@@ -765,8 +782,19 @@ export default function Mapa3D({
             duration: 750,
             essential: true,
           });
+        };
+        el.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          activar();
+        });
+        el.addEventListener("keydown", (ev) => {
+          if (ev.key !== "Enter" && ev.key !== " ") return;
+          ev.preventDefault();
+          ev.stopPropagation();
+          activar();
         });
       } else {
+        el.setAttribute("aria-hidden", "true");
         el.textContent = dato.texto;
         el.style.color = dato.color;
       }
@@ -799,24 +827,28 @@ export default function Mapa3D({
       capa.setFantasma(null);
       return;
     }
-    const origen: [number, number] = [
-      (meta.bounds[0][1] + meta.bounds[1][1]) / 2,
-      (meta.bounds[0][0] + meta.bounds[1][0]) / 2,
-    ];
-    const relieveActivo = !!relieve && !!terreno && !mostrarMapaBase && factorRelieve > 0;
-    const elevacion =
-      relieveActivo && terreno
-        ? (lon: number, lat: number) =>
-            (muestrearElevacion(terreno, lon, lat) - terreno.elevacionBase) * factorRelieve
-        : () => 0;
-    const huella = construirHuellaFantasma(datosFantasma.features, {
-      origen,
-      elevacion,
-      colorRelleno: tema === "oscuro" ? "#db7c54" : "#b5532f",
-      colorBorde: tema === "oscuro" ? "#f2a988" : "#8f2f1f",
-    });
-    capa.setFantasma(huella);
-  }, [datosFantasma, relieve, terreno, factorRelieve, mostrarMapaBase, tema, listo, meta.bounds]);
+    const id = window.setTimeout(() => {
+      if (capaRef.current !== capa) return;
+      const origen: [number, number] = [
+        (meta.bounds[0][1] + meta.bounds[1][1]) / 2,
+        (meta.bounds[0][0] + meta.bounds[1][0]) / 2,
+      ];
+      const relieveActivo = !!relieve && !!terreno && !mostrarMapaBase && factorRelieve > 0;
+      const elevacion =
+        relieveActivo && terreno
+          ? (lon: number, lat: number) =>
+              (muestrearElevacion(terreno, lon, lat) - terreno.elevacionBase) * factorRelieve
+          : () => 0;
+      const huella = construirHuellaFantasma(datosFantasma.features, {
+        origen,
+        elevacion,
+        colorRelleno: "#ffffff",
+        colorBorde: "#ffffff",
+      });
+      capa.setFantasma(huella);
+    }, 80);
+    return () => window.clearTimeout(id);
+  }, [datosFantasma, relieve, terreno, factorRelieve, mostrarMapaBase, listo, meta.bounds]);
 
   useEffect(() => {
     if (!listoRef.current || !tourDestino) return;
@@ -837,28 +869,25 @@ export default function Mapa3D({
     if (!listoRef.current || !camaraExterna) return;
     const map = mapRef.current;
     if (!map) return;
-    const c = map.getCenter();
-    const dif =
-      Math.abs(c.lng - camaraExterna.center[0]) +
-      Math.abs(c.lat - camaraExterna.center[1]) +
-      Math.abs(map.getZoom() - camaraExterna.zoom) +
-      Math.abs(map.getPitch() - camaraExterna.pitch) +
-      Math.abs(map.getBearing() - camaraExterna.bearing);
-    if (dif < 1e-4) return;
     bloqueandoSyncRef.current = true;
-    map.jumpTo({
-      center: camaraExterna.center,
-      zoom: camaraExterna.zoom,
-      pitch: camaraExterna.pitch,
-      bearing: camaraExterna.bearing,
-    });
-    bloqueandoSyncRef.current = false;
+    try {
+      aplicarCamara(map, camaraExterna);
+    } finally {
+      bloqueandoSyncRef.current = false;
+    }
   }, [camaraExterna, listo]);
 
   useEffect(() => {
-    if (!listoRef.current || exportarNonce === 0) return;
+    if (
+      exportarNonce === 0 ||
+      exportarNonce === exportacionProcesadaRef.current ||
+      !listoRef.current
+    ) {
+      return;
+    }
     const map = mapRef.current;
     if (!map) return;
+    exportacionProcesadaRef.current = exportarNonce;
     let hecho = false;
     const capturar = () => {
       if (hecho) return;
@@ -887,13 +916,13 @@ export default function Mapa3D({
       window.clearTimeout(fallbackId);
       map.off("render", capturar);
     };
-  }, [exportarNonce, meta.ciudad]);
+  }, [exportarNonce, meta.ciudad, listo]);
 
   return (
     <>
       <div id="mapa" ref={contenedorRef} role="application" aria-label={`Mapa 3D del crecimiento urbano de ${meta.ciudad}`} />
       <div className="atmosfera" aria-hidden="true" />
-      <div id="etiquetas-mapa" ref={etiquetasContenedorRef} aria-hidden="true" />
+      <div id="etiquetas-mapa" ref={etiquetasContenedorRef} role="group" aria-label="Etiquetas del mapa" />
     </>
   );
 }

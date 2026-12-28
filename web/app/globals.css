@@ -573,6 +573,13 @@ input:focus-visible {
 
 .capa:hover { background: var(--superficie-hover); }
 
+.capa.deshabilitado {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.capa.deshabilitado:hover { background: transparent; }
+
 .capa input {
   accent-color: var(--acento);
   cursor: pointer;
@@ -748,6 +755,11 @@ input:focus-visible {
 
 .etiqueta-insignia:hover .etiqueta-insignia-texto {
   max-width: 340px;
+}
+
+.etiqueta-insignia:focus-visible {
+  outline: 2px solid var(--acento);
+  outline-offset: 2px;
 }
 
 :root[data-theme="dark"] .etiqueta-insignia {
