@@ -1086,7 +1086,7 @@ class TestNavegador(unittest.TestCase):
             s.esperar("document.getElementById('btn-copiar-enlace').textContent.includes('Copiado')")
             self.assertEqual(
                 s.eval("window.__linkCopiado"),
-                self.servidor.url + "?ciudad=sonora",
+                self.servidor.url + "?ciudad=sonora&anio=1748&vista=2d&capas=012",
             )
 
             s.seleccionar("#selector-ciudad", "MEXICALI")
