@@ -1192,6 +1192,74 @@ class TestNavegador(unittest.TestCase):
         self.assertEqual(s.eval("document.getElementById('anio').textContent"), "1575")
         self.assertEqual(s.errores_js(), [])
 
+    def test_insignias_visibles_al_mover_mapa(self):
+        s = self.sesion
+        s.esperar("document.getElementById('anio')?.textContent === '1575'", timeout=12)
+        s.esperar("Number(document.getElementById('mapa').dataset.edificios) > 0")
+        s.eval("document.getElementById('btn-capas').click()")
+        s.esperar("document.getElementById('panel-capas').hidden === false")
+        for layer in ("3A0", "35K"):
+            s.eval(f"document.getElementById('capa-{layer}').click()")
+            s.esperar(f"document.getElementById('capa-{layer}').checked")
+        s.pulsar_tecla("Escape")
+        s.esperar("document.getElementById('panel-capas').hidden === true")
+        s.esperar("document.querySelectorAll('#etiquetas-mapa .etiqueta-insignia').length > 0")
+        visible = (
+            "[...document.querySelectorAll('#etiquetas-mapa .etiqueta-insignia')]"
+            ".filter(e => getComputedStyle(e).display !== 'none' && e.style.visibility !== 'hidden')"
+        )
+        s.esperar(f"({visible}.length > 0)")
+        self.assertEqual(
+            s.eval("[...document.querySelectorAll('#etiquetas-mapa .etiqueta-insignia')].filter(e => e.dataset.oculta === '1').length"),
+            0,
+        )
+        rect = s.eval(
+            "(() => { const r=document.getElementById('mapa').getBoundingClientRect(); return [r.left,r.top,r.width,r.height]; })()"
+        )
+        cx, cy = rect[0] + rect[2] / 2, rect[1] + rect[3] / 2
+
+        def arrastrar():
+            s.send("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": cx, "y": cy, "buttons": 0})
+            s.send("Input.dispatchMouseEvent", {"type": "mousePressed", "x": cx, "y": cy, "button": "left", "buttons": 1, "clickCount": 1})
+            for i in range(1, 9):
+                s.send("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": cx - i * 10, "y": cy - i * 6, "button": "left", "buttons": 1})
+                s.pump(0.03)
+            s.send("Input.dispatchMouseEvent", {"type": "mouseReleased", "x": cx - 80, "y": cy - 48, "button": "left", "buttons": 0, "clickCount": 1})
+            s.pump(0.6)
+
+        arrastrar()
+        s.esperar(f"({visible}.length > 0)")
+        self.assertEqual(
+            s.eval("[...document.querySelectorAll('#etiquetas-mapa .etiqueta-insignia')].filter(e => e.dataset.oculta === '1').length"),
+            0,
+        )
+
+        s.eval("document.getElementById('btn-3d').click()")
+        s.esperar("parseFloat(document.getElementById('mapa').dataset.pitch) > 45", timeout=20)
+        s.pump(0.5)
+        s.esperar(f"({visible}.length > 0)")
+        self.assertEqual(
+            s.eval("[...document.querySelectorAll('#etiquetas-mapa .etiqueta-insignia')].filter(e => e.dataset.oculta === '1').length"),
+            0,
+        )
+        self.assertTrue(
+            s.eval(
+                "(() => { const m=document.getElementById('mapa').getBoundingClientRect();"
+                " return [...document.querySelectorAll('#etiquetas-mapa .etiqueta-insignia')]"
+                ".filter(e => getComputedStyle(e).display !== 'none')"
+                ".every(e => { const r=e.getBoundingClientRect();"
+                " return r.right > m.left && r.left < m.right && r.bottom > m.top && r.top < m.bottom; }); })()"
+            )
+        )
+
+        arrastrar()
+        s.esperar(f"({visible}.length > 0)")
+        self.assertEqual(
+            s.eval("[...document.querySelectorAll('#etiquetas-mapa .etiqueta-insignia')].filter(e => e.dataset.oculta === '1').length"),
+            0,
+        )
+        self.assertEqual(s.errores_js(), [])
+
     def test_sin_webgl_muestra_aviso(self):
         s = SesionNavegador(self.servidor.url, ("--disable-webgl", "--disable-webgl2"))
         try:

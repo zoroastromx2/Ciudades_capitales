@@ -281,20 +281,17 @@ export default function Mapa3D({
       }
       item.el.style.visibility = "visible";
       if (!recolocar) {
-        const oculta =
-          capaRef.current?.estaOcluidaEtiqueta(
-            item.dato.localX,
-            item.dato.localY,
-            item.zActual,
-            x,
-            y,
-            ancho,
-            alto,
-            item.ancho,
-            item.alto,
-            item.rotacion,
-            item.dato.esInsignia,
-          ) ?? false;
+        const oculta = item.dato.esInsignia
+          ? false
+          : (capaRef.current?.estaOcluidaEtiqueta(
+              item.dato.localX,
+              item.dato.localY,
+              item.zActual,
+              x,
+              y,
+              ancho,
+              alto,
+            ) ?? false);
         item.oculta = oculta;
         item.el.dataset.oculta = oculta ? "1" : "0";
         item.el.style.display = item.colisionVisible && !oculta ? "" : "none";
@@ -337,20 +334,17 @@ export default function Mapa3D({
       candidatas,
       (i) => {
         const item = lista[i];
-        const oculta =
-          capaRef.current?.estaOcluidaEtiqueta(
-            item.dato.localX,
-            item.dato.localY,
-            item.zActual,
-            item.x,
-            item.y,
-            ancho,
-            alto,
-            item.ancho,
-            item.alto,
-            item.rotacion,
-            item.dato.esInsignia,
-          ) ?? false;
+        const oculta = item.dato.esInsignia
+          ? false
+          : (capaRef.current?.estaOcluidaEtiqueta(
+              item.dato.localX,
+              item.dato.localY,
+              item.zActual,
+              item.x,
+              item.y,
+              ancho,
+              alto,
+            ) ?? false);
         ocultas[i] = oculta;
         return oculta;
       },
