@@ -13,6 +13,7 @@ const ciudades: CiudadResumen[] = [
   { id: "MEXICALI", nombre: "Baja California" },
   { id: "LAPAZ", nombre: "Baja California Sur" },
   { id: "HERMOSIL", nombre: "Sonora" },
+  { id: "CDMX", nombre: "Ciudad de México", slug: "cdmx" },
 ];
 
 describe("URL por ciudad", () => {
@@ -20,6 +21,7 @@ describe("URL por ciudad", () => {
     expect(slugCiudad("Aguascalientes")).toBe("aguascalientes");
     expect(slugCiudad("Baja California Sur")).toBe("baja-california-sur");
     expect(slugCiudad("Sonora")).toBe("sonora");
+    expect(slugCiudad("Ciudad de México")).toBe("ciudad-de-mexico");
     expect(slugCiudad("  México  ")).toBe("mexico");
   });
 
@@ -28,6 +30,9 @@ describe("URL por ciudad", () => {
     expect(ciudadDesdeUrl(ciudades, "?ciudad=baja-california-sur")?.id).toBe("LAPAZ");
     expect(ciudadDesdeUrl(ciudades, "?ciudad=hermosil")?.id).toBe("HERMOSIL");
     expect(ciudadDesdeUrl(ciudades, "?ciudad=HERMOSIL")?.id).toBe("HERMOSIL");
+    expect(ciudadDesdeUrl(ciudades, "?ciudad=cdmx")?.id).toBe("CDMX");
+    expect(ciudadDesdeUrl(ciudades, "?ciudad=CDMX")?.id).toBe("CDMX");
+    expect(ciudadDesdeUrl(ciudades, "?ciudad=ciudad-de-mexico")?.id).toBe("CDMX");
     expect(ciudadDesdeUrl(ciudades, "?ciudad=desconocida")).toBeNull();
     expect(ciudadDesdeUrl(ciudades, "")).toBeNull();
     expect(ciudadDesdeUrl(ciudades, "?otro=1")).toBeNull();
@@ -47,6 +52,10 @@ describe("URL por ciudad", () => {
       urlConCiudad("http://localhost:3000/?ciudad=aguascalientes", ciudades[3]),
     );
     expect(local.searchParams.get("ciudad")).toBe("sonora");
+    const cdmx = new URL(
+      urlConCiudad("http://localhost:3000/?ciudad=aguascalientes", ciudades[4]),
+    );
+    expect(cdmx.searchParams.get("ciudad")).toBe("cdmx");
   });
 
   it("lee y sincroniza año, vista 3D y capas en la URL", () => {
@@ -73,5 +82,13 @@ describe("URL por ciudad", () => {
     expect(parsed.searchParams.get("capas")).toBe("012,503");
     expect(parsed.searchParams.get("otro")).toBe("1");
     expect(parsed.hash).toBe("#sec");
+    const cdmx = new URL(
+      urlConEstado("http://localhost:3000/", {
+        ciudad: ciudades[4],
+        anio: "1880",
+      }),
+    );
+    expect(cdmx.searchParams.get("ciudad")).toBe("cdmx");
+    expect(cdmx.searchParams.get("anio")).toBe("1880");
   });
 });

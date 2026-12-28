@@ -11,7 +11,7 @@ from pathlib import Path
 
 import duckdb
 
-from publicacion import crear_staging, publicar_directorio
+from publicacion import crear_staging, escribir_json_gz, publicar_directorio
 
 DEFAULT_SOURCE = os.environ.get("SIHCA_SOURCE")
 
@@ -59,14 +59,132 @@ CIUDADES = {
         ),
         "simbolo_polilinea_bbox": (492800.0, 3222850.0, 494550.0, 3224250.0),
     },
+    "CDMX": {
+        "nombre": "Ciudad de México",
+        "fuente": "Distrito",
+        "slug": "cdmx",
+        "simbolos": {
+            "01": {
+                "simbolo_arcos": (
+                    (487954.4155597687, 2151421.8640937805),
+                    (488468.7664079666, 2151462.1995811462),
+                ),
+                "simbolo_polilinea_bbox": (487700.0, 2150650.0, 488700.0, 2151450.0),
+            },
+            "02": {
+                "simbolo_arcos": (
+                    (487520.1357331276, 2151444.677116394),
+                    (488034.4865808487, 2151485.0126037598),
+                ),
+                "simbolo_polilinea_bbox": (487300.0, 2150700.0, 488250.0, 2151500.0),
+            },
+            "03": {
+                "simbolo_arcos": (
+                    (488039.06008195877, 2151479.0863876343),
+                    (488553.4109301567, 2151519.421875),
+                ),
+                "simbolo_polilinea_bbox": (487800.0, 2150750.0, 488770.0, 2151520.0),
+            },
+            "04": {
+                "simbolo_arcos": (
+                    (487172.69696092606, 2151197.785381317),
+                    (487687.047809124, 2151238.120868683),
+                ),
+                "simbolo_polilinea_bbox": (486950.0, 2150450.0, 487900.0, 2151240.0),
+            },
+            "05": {
+                "simbolo_arcos": (
+                    (487540.3644089699, 2151309.747936249),
+                    (488054.7152571678, 2151350.0834236145),
+                ),
+                "simbolo_polilinea_bbox": (487300.0, 2150550.0, 488270.0, 2151350.0),
+            },
+            "06": {
+                "simbolo_arcos": (
+                    (487419.08653211594, 2151269.609275818),
+                    (487933.43737983704, 2151309.9447631836),
+                ),
+                "simbolo_polilinea_bbox": (487180.0, 2150520.0, 488150.0, 2151320.0),
+            },
+            "07": {
+                "simbolo_arcos": (
+                    (487447.95875406265, 2151199.4151268005),
+                    (487962.30960178375, 2151239.7506141663),
+                ),
+                "simbolo_polilinea_bbox": (487220.0, 2150450.0, 488180.0, 2151250.0),
+            },
+            "08": {
+                "simbolo_arcos": (
+                    (487304.38163614273, 2151636.039089203),
+                    (487818.73248386383, 2151676.3745765686),
+                ),
+                "simbolo_polilinea_bbox": (487070.0, 2150890.0, 488030.0, 2151690.0),
+            },
+            "09": {
+                "simbolo_arcos": (
+                    (487516.6489620209, 2151540.975177765),
+                    (488031.0006, 2151581.3107),
+                ),
+                "simbolo_polilinea_bbox": (487300.0, 2150800.0, 488250.0, 2151700.0),
+            },
+            "10": {
+                "simbolo_arcos": (),
+                "simbolo_polilinea_bbox": (481600.0, 2151380.0, 482740.0, 2152300.0),
+            },
+            "11": {
+                "simbolo_arcos": (),
+                "simbolo_polilinea_bbox": (489100.0, 2152900.0, 491700.0, 2153500.0),
+            },
+        },
+    },
 }
 TITULO_LAYER = "012"
-CONECTORES_TITULO = {"de", "del", "la", "las", "los", "y"}
-ACENTOS_TITULO = {"asuncion": "Asunción"}
+CONECTORES_TITULO = {"de", "del", "la", "las", "los", "y", "e"}
+ACENTOS_TITULO = {"asuncion": "Asunción", "mexico": "México"}
+REEMPLAZOS_TEXTO = {
+    "Ð": "Ñ",
+    "Ý": "í",
+    "¾": "ó",
+    "▄": "ü",
+    "³": "ü",
+    "ß": "á",
+    "Ú": "é",
+}
+REEMPLAZOS_TEXTO_MAYUS = {
+    "Ð": "Ñ",
+    "Ý": "Í",
+    "¾": "Ó",
+    "▄": "Ü",
+    "³": "Ü",
+    "ß": "Á",
+    "Ú": "É",
+}
 
 
-def es_simbolo_arco(layer, cuadro_x, cuadro_y, cfg=None) -> bool:
-    cfg = cfg or CIUDADES["AGUASCA"]
+def reparar_texto(valor):
+    if not isinstance(valor, str):
+        return valor
+    def reparar_palabra(match):
+        palabra = match.group(0)
+        tabla = (
+            REEMPLAZOS_TEXTO_MAYUS
+            if palabra == palabra.upper() and palabra != palabra.lower()
+            else REEMPLAZOS_TEXTO
+        )
+        return "".join(tabla.get(char, char) for char in palabra)
+
+    return re.sub(r"(?:[^\W\d_]|[¾▄³])+", reparar_palabra, valor, flags=re.UNICODE)
+
+
+def _cfg_simbolo(cfg: dict, corte) -> dict:
+    simbolos = cfg.get("simbolos")
+    if simbolos and corte is not None:
+        return simbolos.get(str(corte), cfg)
+    return cfg
+
+
+def es_simbolo_arco(layer, cuadro_x, cuadro_y, cfg=None, corte=None) -> bool:
+    cfg = _cfg_simbolo(cfg or CIUDADES["AGUASCA"], corte)
     if str(layer) != "012" or cuadro_x is None or cuadro_y is None:
         return False
     return any(
@@ -75,8 +193,8 @@ def es_simbolo_arco(layer, cuadro_x, cuadro_y, cfg=None) -> bool:
     )
 
 
-def es_simbolo_polilinea(layer, n_vertices, minx, miny, maxx, maxy, cfg=None) -> bool:
-    cfg = cfg or CIUDADES["AGUASCA"]
+def es_simbolo_polilinea(layer, n_vertices, minx, miny, maxx, maxy, cfg=None, corte=None) -> bool:
+    cfg = _cfg_simbolo(cfg or CIUDADES["AGUASCA"], corte)
     bbox = cfg.get("simbolo_polilinea_bbox")
     if str(layer) != "012" or n_vertices != 2 or bbox is None:
         return False
@@ -85,7 +203,7 @@ def es_simbolo_polilinea(layer, n_vertices, minx, miny, maxx, maxy, cfg=None) ->
 
 
 def normalizar_busqueda(texto: str) -> str:
-    return " ".join(str(texto or "").split())
+    return " ".join(reparar_texto(str(texto or "")).split())
 
 
 def prioridad_busqueda(layer: str, color, props: dict) -> float:
@@ -101,7 +219,12 @@ def construir_titulo(lineas: list[tuple[float, str]]) -> str:
     """Arma el nombre histórico de la ciudad desde los textos de título (capa 012)."""
     partes = []
     for _, texto in sorted(lineas, key=lambda t: -t[0]):
-        limpio = re.sub(r"\bEN\s+EL\s+AÑO(?:\s+DE)?\s+\d{4}\b", " ", texto or "", flags=re.IGNORECASE)
+        limpio = re.sub(
+            r"\bEN\s+EL\s+AÑO(?:\s+DE)?\s+\d{4}\b",
+            " ",
+            reparar_texto(texto or ""),
+            flags=re.IGNORECASE,
+        )
         limpio = re.sub(r"\s+", " ", limpio).strip(" ,.;")
         if limpio:
             partes.append(limpio)
@@ -187,13 +310,29 @@ def consultar_corte(con: duckdb.DuckDBPyConnection, carpeta: Path, crs: str, cfg
     tiene_bounds = [False]
     titulo_lineas: list[tuple[float, str]] = []
     geom_expr = f"ST_AsGeoJSON(ST_Transform(geometry, '{crs}', 'EPSG:4326'))"
+    capas_validas = {
+        str(r[0])
+        for r in con.execute(
+            "SELECT DISTINCT layer FROM read_parquet(?)", [parquet("capas")]
+        ).fetchall()
+    }
 
     def agregar(layer, props, gj, familia, area_ha=0.0):
         if gj is None:
             return
+        layer_limpio = str(layer)
+        if layer_limpio not in capas_validas:
+            return
         geom = json.loads(gj)
         geom["coordinates"] = redondear_coords(geom["coordinates"])
-        p = {"layer": layer, **{k: v for k, v in props.items() if v is not None and v != ""}}
+        p = {
+            "layer": layer_limpio,
+            **{
+                k: reparar_texto(v)
+                for k, v in props.items()
+                if v is not None and v != ""
+            },
+        }
         features.append({"type": "Feature", "properties": p, "geometry": geom})
         sumar_stat(stats, layer, familia, area_ha)
         extender_bounds(geom["coordinates"], bounds, tiene_bounds)
@@ -216,7 +355,9 @@ def consultar_corte(con: duckdb.DuckDBPyConnection, carpeta: Path, crs: str, cfg
             [parquet("polilineas")],
         ).fetchall()
         for layer, num_id, n_vertices, minx, miny, maxx, maxy, gj in filas:
-            if es_simbolo_polilinea(layer, n_vertices, minx, miny, maxx, maxy, cfg):
+            if es_simbolo_polilinea(
+                layer, n_vertices, minx, miny, maxx, maxy, cfg, carpeta.parent.name
+            ):
                 continue
             agregar(layer, {"tabla": "P", "num_id": num_id}, gj, "Line")
 
@@ -229,7 +370,9 @@ def consultar_corte(con: duckdb.DuckDBPyConnection, carpeta: Path, crs: str, cfg
             [parquet("lineas")],
         ).fetchall()
         for layer, n_vertices, minx, miny, maxx, maxy, gj in filas:
-            if es_simbolo_polilinea(layer, n_vertices, minx, miny, maxx, maxy, cfg):
+            if es_simbolo_polilinea(
+                layer, n_vertices, minx, miny, maxx, maxy, cfg, carpeta.parent.name
+            ):
                 continue
             agregar(layer, {"tabla": "L"}, gj, "Line")
 
@@ -240,7 +383,7 @@ def consultar_corte(con: duckdb.DuckDBPyConnection, carpeta: Path, crs: str, cfg
             [parquet("arcos")],
         ).fetchall()
         for layer, cuadro_x, cuadro_y, gj in filas:
-            if es_simbolo_arco(layer, cuadro_x, cuadro_y, cfg):
+            if es_simbolo_arco(layer, cuadro_x, cuadro_y, cfg, carpeta.parent.name):
                 continue
             agregar(layer, {"tabla": "A"}, gj, "Line")
 
@@ -265,7 +408,9 @@ def consultar_corte(con: duckdb.DuckDBPyConnection, carpeta: Path, crs: str, cfg
         ).fetchall()
         for layer, cadena, altura, angulo, y, gj in filas:
             if str(layer) == TITULO_LAYER:
-                titulo_lineas.append((float(y or 0.0), cadena or ""))
+                titulo_lineas.append(
+                    (float(y or 0.0), reparar_texto(cadena or ""))
+                )
                 continue
             agregar(
                 layer,
@@ -292,7 +437,7 @@ def main() -> None:
     if not cfg:
         raise SystemExit(f"Ciudad no configurada: {args.city}. Disponibles: {', '.join(sorted(CIUDADES))}")
 
-    ciudad_dir = args.source / args.city
+    ciudad_dir = args.source / cfg.get("fuente", args.city)
     if not ciudad_dir.is_dir():
         raise SystemExit(f"No existe la carpeta de ciudad: {ciudad_dir}")
 
@@ -326,6 +471,8 @@ def main() -> None:
         "cortes": [],
         "capas": [],
     }
+    if cfg.get("slug"):
+        meta["slug"] = cfg["slug"]
     busqueda: list[list] = []
     vistos_busqueda: set[tuple[str, str, str]] = set()
     catalogo: dict[str, dict] = {}
@@ -364,7 +511,13 @@ def main() -> None:
             total_features += len(features)
 
             capas_json = [
-                {"layer": r[2], "nombre": r[3], "color": str(r[4]), "activo": bool(r[5]), "tipo": r[6]}
+                {
+                    "layer": str(r[2]),
+                    "nombre": reparar_texto(r[3]),
+                    "color": str(r[4]),
+                    "activo": bool(r[5]),
+                    "tipo": r[6],
+                }
                 for r in capas_rows
             ]
             colores_capa = {c["layer"]: c["color"] for c in capas_json}
@@ -407,8 +560,7 @@ def main() -> None:
                     prev["color"] = c["color"]
 
             fc = {"type": "FeatureCollection", "features": features}
-            contenido = json.dumps(fc, ensure_ascii=False, separators=(",", ":")) + "\n"
-            (tmp_cortes / f"{corte}.json").write_text(contenido, encoding="utf-8")
+            escribir_json_gz(tmp_cortes / f"{corte}.json.gz", fc)
 
             if not tiene_global[0]:
                 bounds_global = bounds[:]
@@ -428,14 +580,12 @@ def main() -> None:
             [round(bounds_global[1], 5), round(bounds_global[0], 5)],
             [round(bounds_global[3], 5), round(bounds_global[2], 5)],
         ]
-        (tmp_dir / "meta.json").write_text(
-            json.dumps(meta, ensure_ascii=False, separators=(",", ":")) + "\n",
-            encoding="utf-8",
-        )
-        (tmp_dir / "buscar.json").write_text(
-            json.dumps(busqueda, ensure_ascii=False, separators=(",", ":")) + "\n",
-            encoding="utf-8",
-        )
+        for viejo in ("meta.json", "buscar.json"):
+            ruta_vieja = tmp_dir / viejo
+            if ruta_vieja.exists():
+                ruta_vieja.unlink()
+        escribir_json_gz(tmp_dir / "meta.json.gz", meta)
+        escribir_json_gz(tmp_dir / "buscar.json.gz", busqueda)
 
         publicar_directorio(staging, out_dir)
     finally:

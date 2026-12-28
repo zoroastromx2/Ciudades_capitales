@@ -1,3 +1,4 @@
+import gzip
 import json
 import sys
 import tempfile
@@ -6,6 +7,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
+
+
+def leer_gz(ruta: Path):
+    return json.loads(gzip.decompress(ruta.read_bytes()).decode("utf-8"))
 
 
 class TestGeneradores(unittest.TestCase):
@@ -48,6 +53,33 @@ class TestGeneradores(unittest.TestCase):
             self.bd.construir_titulo([(1, "CIUDAD DE HERMOSILLO EN EL AÑO 1895")]),
             "Ciudad de Hermosillo",
         )
+        self.assertEqual(
+            self.bd.construir_titulo([
+                (2, "LA CIUDAD DE MEXICO TENOCHTITLAN"),
+                (1, "EN EL AÑO DE 1519"),
+            ]),
+            "La Ciudad de México Tenochtitlan",
+        )
+        self.assertEqual(
+            self.bd.construir_titulo([
+                (2, "LA CIUDAD DE MEXICO"),
+                (1, "EN EL AÐO DE 1994"),
+            ]),
+            "La Ciudad de México",
+        )
+        self.assertEqual(
+            self.bd.construir_titulo([
+                (4, "LA MUY NOBLE INSIGNE"),
+                (3, "MUY LEAL E IMPERIAL"),
+                (2, "CIUDAD DE MEXICO"),
+                (1, "EN EL AÑO DE 1555"),
+            ]),
+            "La Muy Noble Insigne Muy Leal e Imperial Ciudad de México",
+        )
+        self.assertEqual(
+            self.bd.normalizar_busqueda("  ESTACI¾N   CENTRAL "),
+            "ESTACIÓN CENTRAL",
+        )
         self.assertEqual(self.bd.construir_titulo([]), "")
 
     def test_grados(self):
@@ -77,21 +109,55 @@ class TestGeneradores(unittest.TestCase):
             self.assertFalse(self.bd.es_simbolo_polilinea("012", 3, x0, y0, x1, y1, cfg), localidad)
             self.assertFalse(self.bd.es_simbolo_polilinea("100", 2, x0, y0, x1, y1, cfg), localidad)
 
+        cfg_cdmx = self.bd.CIUDADES["CDMX"]
+        self.assertEqual(cfg_cdmx["fuente"], "Distrito")
+        self.assertEqual(cfg_cdmx["slug"], "cdmx")
+        self.assertTrue(
+            self.bd.es_simbolo_arco("012", 487954.4156, 2151421.8641, cfg_cdmx, "01")
+        )
+        self.assertFalse(
+            self.bd.es_simbolo_arco("012", 487954.4156, 2151421.8641, cfg_cdmx, "02")
+        )
+        self.assertTrue(
+            self.bd.es_simbolo_polilinea(
+                "012", 2, 487700, 2150650, 488700, 2151450, cfg_cdmx, "01"
+            )
+        )
+        self.assertTrue(
+            self.bd.es_simbolo_polilinea(
+                "012", 2, 481600, 2151380, 482740, 2152300, cfg_cdmx, "10"
+            )
+        )
+        self.assertTrue(
+            self.bd.es_simbolo_polilinea(
+                "012", 2, 489100, 2152900, 491700, 2153500, cfg_cdmx, "11"
+            )
+        )
+        self.assertFalse(
+            self.bd.es_simbolo_polilinea(
+                "012", 2, 489100, 2152900, 491700, 2153500, cfg_cdmx, "12"
+            )
+        )
+
     def test_indice_de_ciudades(self):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp)
             ciudades = [
-                ("SALTILLO", "Coahuila"),
-                ("HERMOSIL", "Sonora"),
-                ("CAMPECHE", "Campeche"),
-                ("LAPAZ", "Baja California Sur"),
-                ("MEXICALI", "Baja California"),
-                ("AGUASCA", "Aguascalientes"),
+                ("SALTILLO", "Coahuila", None),
+                ("HERMOSIL", "Sonora", None),
+                ("CAMPECHE", "Campeche", None),
+                ("LAPAZ", "Baja California Sur", None),
+                ("MEXICALI", "Baja California", None),
+                ("AGUASCA", "Aguascalientes", None),
+                ("CDMX", "Ciudad de México", "cdmx"),
             ]
-            for localidad, nombre in ciudades:
+            for localidad, nombre, slug in ciudades:
                 (out / localidad).mkdir()
-                (out / localidad / "meta.json").write_text(
-                    json.dumps({"ciudad": nombre, "localidad": localidad}), encoding="utf-8"
+                meta = {"ciudad": nombre, "localidad": localidad}
+                if slug:
+                    meta["slug"] = slug
+                (out / localidad / "meta.json.gz").write_bytes(
+                    gzip.compress(json.dumps(meta).encode("utf-8"), mtime=0)
                 )
             (out / "no-ciudad").mkdir()
             argv = sys.argv
@@ -100,7 +166,8 @@ class TestGeneradores(unittest.TestCase):
                 self.bi.main()
             finally:
                 sys.argv = argv
-            indice = json.loads((out / "ciudades.json").read_text(encoding="utf-8"))
+            self.assertFalse((out / "ciudades.json").exists())
+            indice = leer_gz(out / "ciudades.json.gz")
             self.assertEqual(
                 indice,
                 [
@@ -110,10 +177,14 @@ class TestGeneradores(unittest.TestCase):
                     {"id": "CAMPECHE", "nombre": "Campeche"},
                     {"id": "SALTILLO", "nombre": "Coahuila"},
                     {"id": "HERMOSIL", "nombre": "Sonora"},
+                    {"id": "CDMX", "nombre": "Ciudad de México", "slug": "cdmx"},
                 ],
             )
-            (out / "MEXICALI" / "meta.json").write_text(
-                json.dumps({"ciudad": "Baja California", "localidad": "OTRA"}), encoding="utf-8"
+            (out / "MEXICALI" / "meta.json.gz").write_bytes(
+                gzip.compress(
+                    json.dumps({"ciudad": "Baja California", "localidad": "OTRA"}).encode("utf-8"),
+                    mtime=0,
+                )
             )
             try:
                 sys.argv = ["build_ciudades.py", "--out", str(out)]
@@ -121,6 +192,21 @@ class TestGeneradores(unittest.TestCase):
                     self.bi.main()
             finally:
                 sys.argv = argv
+
+    def test_escribir_json_gz_determinista(self):
+        from publicacion import escribir_json_gz, leer_json_gz
+
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            a = base / "a.json.gz"
+            b = base / "b.json.gz"
+            payload = {"texto": "México", "lista": [1, 2, 3]}
+            escribir_json_gz(a, payload)
+            escribir_json_gz(b, payload)
+            self.assertEqual(a.read_bytes(), b.read_bytes())
+            self.assertEqual(leer_json_gz(a), payload)
+            self.assertEqual(a.read_bytes()[4:8], b"\x00\x00\x00\x00")
+            self.assertEqual(list(base.glob("*.part")), [])
 
     def test_redondear_coords(self):
         red = self.bd.redondear_coords([[-102.12345678, 21.98765432], [1, 2]])
@@ -139,7 +225,9 @@ class TestGeneradores(unittest.TestCase):
             cache.mkdir()
             out = base / "data"
             out.mkdir()
-            (out / "meta.json").write_text('{"bounds": []}', encoding="utf-8")
+            (out / "meta.json.gz").write_bytes(
+                gzip.compress(b'{"bounds": []}', mtime=0)
+            )
             (out / "hillshade-2.webp").write_bytes(b"viejo")
 
             tile = cache / "copernicus_N21_W103.tif"
@@ -166,15 +254,18 @@ class TestGeneradores(unittest.TestCase):
                 grid_terreno=9,
             )
 
-            self.assertTrue((out / "meta.json").is_file())
+            self.assertTrue((out / "meta.json.gz").is_file())
+            self.assertFalse((out / "meta.json").exists())
             self.assertFalse((out / "hillshade-2.webp").exists())
-            hill = json.loads((out / "hillshade.json").read_text(encoding="utf-8"))
+            self.assertFalse((out / "hillshade.json").exists())
+            self.assertFalse((out / "terreno.json").exists())
+            hill = leer_gz(out / "hillshade.json.gz")
             self.assertEqual([v["factor"] for v in hill["variantes"]], [0, 0.5, 1])
             urls = {v["url"] for v in hill["variantes"] if v["url"]}
             self.assertEqual(urls, {"hillshade-0.5.webp", "hillshade.webp"})
             for url in urls:
                 self.assertGreater((out / url).stat().st_size, 0)
-            ter = json.loads((out / "terreno.json").read_text(encoding="utf-8"))
+            ter = leer_gz(out / "terreno.json.gz")
             self.assertEqual((ter["ancho"], ter["alto"]), (9, 9))
             self.assertEqual(len(ter["elevaciones"]), 81)
             self.assertEqual(list(base.glob(".data-*")), [])
@@ -200,7 +291,9 @@ class TestGeneradores(unittest.TestCase):
             cache.mkdir()
             out = base / "data"
             out.mkdir()
-            (out / "meta.json").write_text('{"bounds": []}', encoding="utf-8")
+            (out / "meta.json.gz").write_bytes(
+                gzip.compress(b'{"bounds": []}', mtime=0)
+            )
             for lon0, tag, ancho in [(-102, "W102", 10), (-100.5, "W101", 10)]:
                 with rasterio.open(
                     cache / f"copernicus_N25_{tag}.tif",
@@ -250,7 +343,9 @@ class TestGeneradores(unittest.TestCase):
             cache.mkdir()
             out = base / "data"
             out.mkdir()
-            (out / "meta.json").write_text('{"bounds": []}', encoding="utf-8")
+            (out / "meta.json.gz").write_bytes(
+                gzip.compress(b'{"bounds": []}', mtime=0)
+            )
             for lon0, tag, valor in [(-102, "W102", 1800.0), (-101, "W101", 2200.0)]:
                 with rasterio.open(
                     cache / f"copernicus_N25_{tag}.tif",
@@ -272,7 +367,7 @@ class TestGeneradores(unittest.TestCase):
                 factores=(1.0,),
                 grid_terreno=9,
             )
-            ter = json.loads((out / "terreno.json").read_text(encoding="utf-8"))
+            ter = leer_gz(out / "terreno.json.gz")
             self.assertEqual((ter["ancho"], ter["alto"]), (9, 9))
             self.assertEqual(ter["elevacionMin"], 1800)
             self.assertEqual(ter["elevacionMax"], 2200)

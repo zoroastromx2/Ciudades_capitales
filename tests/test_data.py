@@ -1,3 +1,4 @@
+import gzip
 import json
 import os
 import re
@@ -32,6 +33,7 @@ CIUDADES_ESPERADAS = [
     {"id": "CAMPECHE", "nombre": "Campeche"},
     {"id": "SALTILLO", "nombre": "Coahuila"},
     {"id": "HERMOSIL", "nombre": "Sonora"},
+    {"id": "CDMX", "nombre": "Ciudad de México", "slug": "cdmx"},
 ]
 CORTES_ESPERADOS = {
     "AGUASCA": [f"{i:02d}" for i in range(1, 10)],
@@ -40,7 +42,19 @@ CORTES_ESPERADOS = {
     "CAMPECHE": ["01", "02", "03", "04", "05", "06", "07"],
     "SALTILLO": ["01", "02", "03", "04", "05", "06", "07", "08"],
     "HERMOSIL": ["01", "02", "03", "04", "05", "06", "07", "08"],
+    "CDMX": [f"{i:02d}" for i in range(1, 14)],
 }
+CDMX_TITULOS = [
+    "La Ciudad de México Tenochtitlan",
+    "La Ciudad de Temistitan",
+    *["La Muy Noble Insigne Muy Leal e Imperial Ciudad de México"] * 4,
+    *["La Ciudad de México"] * 7,
+]
+CDMX_ANIOS = [
+    "1519", "1524", "1555", "1628", "1753", "1793",
+    "1853", "1867", "1880", "1910", "1942", "1971", "1993",
+]
+CDMX_CAPAS_POR_CORTE = [18, 19, 28, 29, 35, 40, 45, 49, 49, 51, 65, 81, 106]
 CORTES_MEXICALI = CORTES_ESPERADOS["MEXICALI"]
 ANIOS_MEXICALI = ["1902", "1932", "1949", "1968", "1975", "1993"]
 CIUDADES_NUEVAS = {
@@ -91,6 +105,15 @@ CIUDADES_NUEVAS = {
         "capas": 72,
         "stats_012": ((19, 0.9), (7113, 4022.2)),
     },
+    "CDMX": {
+        "ciudad": "Ciudad de México",
+        "crs": "EPSG:32614",
+        "anios": CDMX_ANIOS,
+        "titulos": CDMX_TITULOS,
+        "bounds": ((19.1, 19.65), (-99.4, -98.9)),
+        "capas": 136,
+        "stats_012": ((5713, 130.9), (49222, 45064.2)),
+    },
 }
 ELEVACIONES_ESPERADAS = {
     "AGUASCA": (1000, 4000),
@@ -99,17 +122,36 @@ ELEVACIONES_ESPERADAS = {
     "CAMPECHE": (-100, 300),
     "SALTILLO": (500, 4000),
     "HERMOSIL": (0, 1000),
+    "CDMX": (2000, 4200),
 }
 
 
+def leer_json_gz(ruta):
+    return json.loads(gzip.decompress(Path(ruta).read_bytes()).decode("utf-8"))
+
+
+def cargar_ciudades():
+    return leer_json_gz(DATA / "ciudades.json.gz")
+
+
 def cargar_meta(localidad="AGUASCA"):
-    return json.loads((DATA / localidad / "meta.json").read_text(encoding="utf-8"))
+    return leer_json_gz(DATA / localidad / "meta.json.gz")
 
 
 def cargar_corte(corte, localidad="AGUASCA"):
-    return json.loads(
-        (DATA / localidad / "cortes" / f"{corte}.json").read_text(encoding="utf-8")
-    )
+    return leer_json_gz(DATA / localidad / "cortes" / f"{corte}.json.gz")
+
+
+def cargar_busqueda(localidad="AGUASCA"):
+    return leer_json_gz(DATA / localidad / "buscar.json.gz")
+
+
+def cargar_hillshade(localidad="AGUASCA"):
+    return leer_json_gz(DATA / localidad / "hillshade.json.gz")
+
+
+def cargar_terreno(localidad="AGUASCA"):
+    return leer_json_gz(DATA / localidad / "terreno.json.gz")
 
 
 def recorrer_coords(coords, fn):
@@ -142,20 +184,26 @@ class TestDatosGenerados(unittest.TestCase):
         ]:
             self.assertTrue((WEB / rel).is_file(), f"falta web/{rel}")
         self.assertTrue((ROOT / "THIRD_PARTY_NOTICES.md").is_file(), "falta THIRD_PARTY_NOTICES.md")
-        self.assertTrue((DATA / "ciudades.json").is_file(), "falta web/public/data/ciudades.json")
+        self.assertTrue((DATA / "ciudades.json.gz").is_file(), "falta web/public/data/ciudades.json.gz")
+        self.assertFalse((DATA / "ciudades.json").exists(), "no debe quedar ciudades.json sin comprimir")
+        self.assertEqual(list(DATA.rglob("*.json")), [], "no deben quedar JSON sin comprimir")
         for localidad, cortes in CORTES_ESPERADOS.items():
             for rel in [
-                f"{localidad}/meta.json", f"{localidad}/buscar.json",
-                f"{localidad}/cortes/{cortes[0]}.json",
-                f"{localidad}/cortes/{cortes[-1]}.json", f"{localidad}/hillshade.json",
-                f"{localidad}/hillshade.webp", f"{localidad}/terreno.json",
+                f"{localidad}/meta.json.gz", f"{localidad}/buscar.json.gz",
+                f"{localidad}/cortes/{cortes[0]}.json.gz",
+                f"{localidad}/cortes/{cortes[-1]}.json.gz",
+                f"{localidad}/hillshade.json.gz",
+                f"{localidad}/hillshade.webp", f"{localidad}/terreno.json.gz",
             ]:
                 self.assertTrue((DATA / rel).is_file(), f"falta web/public/data/{rel}")
             self.assertEqual(
-                sorted(p.stem for p in (DATA / localidad / "cortes").glob("*.json")),
+                sorted(
+                    p.name.removesuffix(".json.gz")
+                    for p in (DATA / localidad / "cortes").glob("*.json.gz")
+                ),
                 cortes,
             )
-        self.assertFalse((DATA / "meta.json").exists(), "meta.json debe vivir por ciudad")
+        self.assertFalse((DATA / "meta.json.gz").exists(), "meta.json.gz debe vivir por ciudad")
         self.assertFalse((DATA / "cortes").exists(), "cortes debe vivir por ciudad")
         self.assertFalse((ROOT / "site").exists(), "el frontend viejo site/ debe estar retirado")
 
@@ -176,7 +224,7 @@ class TestDatosGenerados(unittest.TestCase):
         self.assertEqual(len(capas), 62)
 
     def test_indice_y_meta_baja_california(self):
-        self.assertEqual(json.loads((DATA / "ciudades.json").read_text(encoding="utf-8")), CIUDADES_ESPERADAS)
+        self.assertEqual(cargar_ciudades(), CIUDADES_ESPERADAS)
         meta = cargar_meta("MEXICALI")
         self.assertEqual(meta["ciudad"], "Baja California")
         self.assertEqual(meta["localidad"], "MEXICALI")
@@ -197,10 +245,7 @@ class TestDatosGenerados(unittest.TestCase):
         self.assertGreater(s06["n_pol"], s01["n_pol"])
 
     def test_meta_ciudades_nuevas(self):
-        self.assertEqual(
-            json.loads((DATA / "ciudades.json").read_text(encoding="utf-8")),
-            CIUDADES_ESPERADAS,
-        )
+        self.assertEqual(cargar_ciudades(), CIUDADES_ESPERADAS)
         for localidad, esperado in CIUDADES_NUEVAS.items():
             meta = cargar_meta(localidad)
             self.assertEqual(meta["ciudad"], esperado["ciudad"])
@@ -230,6 +275,7 @@ class TestDatosGenerados(unittest.TestCase):
             "CAMPECHE": ((19.6, 20.1), (-90.8, -90.3)),
             "SALTILLO": ((25.1, 25.7), (-101.3, -100.6)),
             "HERMOSIL": ((28.8, 29.3), (-111.3, -110.7)),
+            "CDMX": ((19.1, 19.65), (-99.4, -98.9)),
         }
         for localidad, ((lat_a, lat_b), (lon_a, lon_b)) in rangos.items():
             meta = cargar_meta(localidad)
@@ -302,9 +348,7 @@ class TestDatosGenerados(unittest.TestCase):
             meta = cargar_meta(localidad)
             (lat_min, lon_min), (lat_max, lon_max) = meta["bounds"]
             cortes_meta = {c["corte"]: c for c in meta["cortes"]}
-            entradas = json.loads(
-                (DATA / localidad / "buscar.json").read_text(encoding="utf-8")
-            )
+            entradas = cargar_busqueda(localidad)
             self.assertIsInstance(entradas, list)
             self.assertGreater(len(entradas), 0, localidad)
             vistos = set()
@@ -340,6 +384,7 @@ class TestDatosGenerados(unittest.TestCase):
             "CAMPECHE": (8457, 1586),
             "SALTILLO": (32456, 3669),
             "HERMOSIL": (27257, 2925),
+            "CDMX": (188672, 33853),
         }
         for localidad, cortes in CORTES_ESPERADOS.items():
             meta = cargar_meta(localidad)
@@ -366,15 +411,58 @@ class TestDatosGenerados(unittest.TestCase):
                     self.assertIsNotNone(stats, f"falta stat {localidad}/{corte}/{layer}")
                     for campo in ("n", "n_pol", "n_line", "n_point"):
                         self.assertEqual(st[campo], stats[campo], f"{campo} {localidad}/{corte}/{layer}")
-            entradas = json.loads((DATA / localidad / "buscar.json").read_text(encoding="utf-8"))
+            entradas = cargar_busqueda(localidad)
             self.assertEqual((total, len(entradas)), totales_esperados[localidad], localidad)
+
+    def test_cdmx_datos_reparados_y_simbolos(self):
+        meta = cargar_meta("CDMX")
+        self.assertEqual(meta["ciudad"], "Ciudad de México")
+        self.assertEqual(meta["localidad"], "CDMX")
+        self.assertEqual(meta["slug"], "cdmx")
+        self.assertEqual(meta["crs_origen"], "EPSG:32614")
+        self.assertEqual([c["corte"] for c in meta["cortes"]], CORTES_ESPERADOS["CDMX"])
+        self.assertEqual([c["anio"] for c in meta["cortes"]], CDMX_ANIOS)
+        self.assertEqual([c["titulo"] for c in meta["cortes"]], CDMX_TITULOS)
+        self.assertEqual(len(meta["capas"]), 136)
+        self.assertEqual(
+            [len(c["capas"]) for c in meta["cortes"]], CDMX_CAPAS_POR_CORTE
+        )
+        self.assertEqual(
+            meta["cortes"][12]["titulo"], "La Ciudad de México"
+        )
+        capas = {c["layer"]: c for c in meta["capas"]}
+        self.assertEqual(capas["101"]["nombre"], "Río")
+        self.assertEqual(capas["20H"]["nombre"], "Callejón")
+        self.assertEqual(capas["210"]["nombre"], "Vía de ferrocarril")
+        self.assertEqual(capas["125"]["color"], "15")
+        capas_125 = {
+            corte["corte"]: {c["layer"]: c["color"] for c in corte["capas"]}.get("125")
+            for corte in meta["cortes"]
+        }
+        self.assertEqual(capas_125["12"], "7")
+        self.assertEqual(capas_125["13"], "15")
+        self.assertNotIn("Ð", json.dumps(cargar_meta("CDMX"), ensure_ascii=False))
+        for localidad in ("CDMX",):
+            for ruta in (DATA / localidad).rglob("*.json.gz"):
+                texto = gzip.decompress(ruta.read_bytes()).decode("utf-8")
+                for char in "ÐÝ¾▄³ßÚ":
+                    self.assertNotIn(char, texto, f"carácter heredado en {ruta.name}")
+        for corte in ("01", "09", "13"):
+            fc = cargar_corte(corte, "CDMX")
+            self.assertFalse(
+                any(
+                    f["properties"]["layer"] == "012"
+                    and f["geometry"]["type"] == "Point"
+                    for f in fc["features"]
+                )
+            )
 
     def test_peso_sitio(self):
         for localidad in CORTES_ESPERADOS:
             peso = sum(p.stat().st_size for p in (DATA / localidad).rglob("*") if p.is_file())
             self.assertLess(peso, 12 * 1024 * 1024, f"{localidad} pesa {peso / 1048576:.2f} MB")
         total = sum(p.stat().st_size for p in (WEB / "public").rglob("*") if p.is_file())
-        self.assertLess(total, 48 * 1024 * 1024, f"web/public pesa {total / 1048576:.2f} MB")
+        self.assertLess(total, 32 * 1024 * 1024, f"web/public pesa {total / 1048576:.2f} MB")
 
     def test_etiquetas_y_angulo_en_grados(self):
         fc01 = self.cortes["01"]
@@ -417,9 +505,12 @@ class TestDatosGenerados(unittest.TestCase):
             ("CAMPECHE", "Campeche"),
             ("SALTILLO", "Coahuila"),
             ("HERMOSIL", "Sonora"),
+            ("CDMX", "Ciudad de México"),
         ]:
             self.assertIn(localidad, build_data.CIUDADES)
             self.assertEqual(build_data.CIUDADES[localidad]["nombre"], nombre)
+        self.assertEqual(build_data.CIUDADES["CDMX"]["fuente"], "Distrito")
+        self.assertEqual(build_data.CIUDADES["CDMX"]["slug"], "cdmx")
         url, filename = build_context.tile_dem(self.meta["bounds"], 0.05)
         self.assertEqual(filename, "copernicus_N21_W103.tif")
         self.assertIn("Copernicus_DSM_COG_10_N21_00_W103_00_DEM", url)
@@ -447,6 +538,13 @@ class TestDatosGenerados(unittest.TestCase):
         )
         with self.assertRaises(SystemExit):
             build_context.tile_dem(cargar_meta("HERMOSIL")["bounds"], 0.05)
+        tiles_cdmx = build_context.tiles_dem(cargar_meta("CDMX")["bounds"], 0.05)
+        self.assertEqual(
+            [nombre for _, nombre in tiles_cdmx],
+            ["copernicus_N19_W100.tif", "copernicus_N19_W099.tif"],
+        )
+        with self.assertRaises(SystemExit):
+            build_context.tile_dem(cargar_meta("CDMX")["bounds"], 0.05)
         with self.assertRaises(SystemExit):
             build_context.tile_dem([[10.1, -102.1], [10.2, -102.0]], 0.05)
 
@@ -454,7 +552,7 @@ class TestDatosGenerados(unittest.TestCase):
         for localidad in CORTES_ESPERADOS:
             carpeta = DATA / localidad
             meta = cargar_meta(localidad)
-            hill = json.loads((carpeta / "hillshade.json").read_text(encoding="utf-8"))
+            hill = cargar_hillshade(localidad)
             (mlat0, mlon0), (mlat1, mlon1) = meta["bounds"]
             (lat_min, lon_min), (lat_max, lon_max) = hill["bounds"]
             self.assertTrue(mlat0 - 0.051 <= lat_min < mlat0, localidad)
@@ -475,9 +573,8 @@ class TestDatosGenerados(unittest.TestCase):
 
     def test_terreno_3d(self):
         for localidad in CORTES_ESPERADOS:
-            carpeta = DATA / localidad
-            hill = json.loads((carpeta / "hillshade.json").read_text(encoding="utf-8"))
-            ter = json.loads((carpeta / "terreno.json").read_text(encoding="utf-8"))
+            hill = cargar_hillshade(localidad)
+            ter = cargar_terreno(localidad)
             self.assertEqual(ter["ancho"], 257)
             self.assertEqual(ter["alto"], 257)
             self.assertEqual(len(ter["elevaciones"]), 257 * 257)
@@ -556,18 +653,23 @@ class TestDatosGenerados(unittest.TestCase):
         for localidad in CORTES_ESPERADOS:
             meta = self.meta if localidad == "AGUASCA" else cargar_meta(localidad)
             cfg = build_data.CIUDADES[localidad]
+            fuente = cfg.get("fuente", localidad)
             for corte_meta in meta["cortes"]:
                 corte = corte_meta["corte"]
-                d = (FUENTE_RAIZ / localidad / corte / "parquet").as_posix()
+                d = (FUENTE_RAIZ / fuente / corte / "parquet").as_posix()
                 fc = (
                     self.cortes[corte]
                     if localidad == "AGUASCA"
                     else cargar_corte(corte, localidad)
                 )
 
-                # capas: nombres, colores y activo iguales a la fuente
+                # capas: nombres reparados, colores y activo iguales a la fuente
                 capas_src = {
-                    r[0]: {"nombre": r[1], "color": str(r[2]), "activo": bool(r[3])}
+                    r[0]: {
+                        "nombre": build_data.reparar_texto(r[1]),
+                        "color": str(r[2]),
+                        "activo": bool(r[3]),
+                    }
                     for r in con.execute(
                         "SELECT layer, nombre, color, activo FROM read_parquet(?)",
                         [f"{d}/capas.parquet"],
@@ -597,9 +699,11 @@ class TestDatosGenerados(unittest.TestCase):
                     "SELECT layer, count(*) FROM read_parquet(?) GROUP BY 1",
                     [f"{d}/poligonos.parquet"],
                 ).fetchall():
+                    if str(layer) not in capas_src:
+                        continue
                     sumar(layer, "Polygon", n)
                 for tabla in ("polilineas", "lineas", "arcos"):
-                    ruta = FUENTE_RAIZ / localidad / corte / "parquet" / f"{tabla}.parquet"
+                    ruta = FUENTE_RAIZ / fuente / corte / "parquet" / f"{tabla}.parquet"
                     if not ruta.is_file():
                         continue
                     if tabla in ("polilineas", "lineas"):
@@ -611,7 +715,11 @@ class TestDatosGenerados(unittest.TestCase):
                             [ruta.as_posix()],
                         ).fetchall()
                         for layer, nv, x0, y0, x1, y1 in filas:
-                            if build_data.es_simbolo_polilinea(layer, nv, x0, y0, x1, y1, cfg):
+                            if str(layer) not in capas_src:
+                                continue
+                            if build_data.es_simbolo_polilinea(
+                                layer, nv, x0, y0, x1, y1, cfg, corte
+                            ):
                                 excluidos_simbolo += 1
                                 continue
                             sumar(layer, "Line")
@@ -621,12 +729,14 @@ class TestDatosGenerados(unittest.TestCase):
                             [ruta.as_posix()],
                         ).fetchall()
                         for layer, cx, cy in filas:
-                            if build_data.es_simbolo_arco(layer, cx, cy, cfg):
+                            if str(layer) not in capas_src:
+                                continue
+                            if build_data.es_simbolo_arco(layer, cx, cy, cfg, corte):
                                 excluidos_simbolo += 1
                                 continue
                             sumar(layer, "Line")
                 for tabla in ("rasgos", "textos"):
-                    ruta = FUENTE_RAIZ / localidad / corte / "parquet" / f"{tabla}.parquet"
+                    ruta = FUENTE_RAIZ / fuente / corte / "parquet" / f"{tabla}.parquet"
                     if not ruta.is_file():
                         continue
                     if tabla == "textos":
@@ -634,6 +744,8 @@ class TestDatosGenerados(unittest.TestCase):
                             "SELECT layer, count(*) FROM read_parquet(?) GROUP BY 1", [ruta.as_posix()]
                         ).fetchall()
                         for layer, n in filas:
+                            if str(layer) not in capas_src:
+                                continue
                             if layer == "012":
                                 excluidos_titulo += n
                                 continue
@@ -642,12 +754,21 @@ class TestDatosGenerados(unittest.TestCase):
                         for layer, n in con.execute(
                             "SELECT layer, count(*) FROM read_parquet(?) GROUP BY 1", [ruta.as_posix()]
                         ).fetchall():
+                            if str(layer) not in capas_src:
+                                continue
                             sumar(layer, "Point", n)
 
                 if localidad == "MEXICALI":
                     simbolo_esperado = 0
                 elif localidad == "LAPAZ":
                     simbolo_esperado = 0 if corte == "04" else 15
+                elif localidad == "CDMX":
+                    simbolo_esperado = {
+                        **{f"{i:02d}": 15 for i in range(1, 11)},
+                        "11": 14,
+                        "12": 0,
+                        "13": 0,
+                    }[corte]
                 else:
                     simbolo_esperado = 15
                 titulo_esperado = {
@@ -657,6 +778,9 @@ class TestDatosGenerados(unittest.TestCase):
                     "CAMPECHE": lambda c: 1,
                     "SALTILLO": lambda c: 1,
                     "HERMOSIL": lambda c: 2 if c in ("01", "08") else 1,
+                    "CDMX": lambda c: {
+                        "01": 3, "02": 2, "03": 4, "04": 4, "05": 4, "06": 4
+                    }.get(c, 2),
                 }[localidad](corte)
                 self.assertEqual(
                     excluidos_simbolo, simbolo_esperado,

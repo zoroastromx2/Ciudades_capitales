@@ -1030,7 +1030,7 @@ class TestNavegador(unittest.TestCase):
         s.esperar("document.getElementById('titulo-corte')?.textContent === 'Villa de la Asunción'", timeout=12)
         self.assertEqual(
             s.eval("[...document.querySelectorAll('#selector-ciudad option')].map(o => o.value).join(',')"),
-            "AGUASCA,MEXICALI,LAPAZ,CAMPECHE,SALTILLO,HERMOSIL",
+            "AGUASCA,MEXICALI,LAPAZ,CAMPECHE,SALTILLO,HERMOSIL,CDMX",
         )
         s.seleccionar("#selector-ciudad", "MEXICALI")
         s.esperar("document.getElementById('anio').textContent === '1902'", timeout=15)
@@ -1096,6 +1096,45 @@ class TestNavegador(unittest.TestCase):
                 s.eval("document.getElementById('btn-copiar-enlace').textContent"),
                 "Copiar enlace",
             )
+            self.assertEqual(s.errores_js(), [])
+        finally:
+            s.cerrar()
+
+    def test_cdmx_url_y_cortes(self):
+        s = SesionNavegador(self.servidor.url + "?ciudad=cdmx")
+        try:
+            s.esperar("document.getElementById('selector-ciudad')?.value === 'CDMX'", timeout=30)
+            s.esperar("document.getElementById('anio')?.textContent === '1519'", timeout=20)
+            self.assertEqual(
+                s.eval("document.getElementById('titulo-corte').textContent"),
+                "La Ciudad de México Tenochtitlan",
+            )
+            self.assertEqual(s.eval("document.getElementById('resumen-manzanas').textContent"), "5,713")
+            self.assertIn("Ciudad de México", s.eval("document.getElementById('mapa').getAttribute('aria-label')"))
+            self.assertIn("Ciudad de México", s.eval("document.title"))
+            self.assertEqual(s.eval("document.getElementById('corte-indice').textContent"), "Corte 1 de 13")
+            self.assertEqual(s.eval("document.getElementById('slider').max"), "12")
+            self.assertEqual(s.eval("new URL(location.href).searchParams.get('ciudad')"), "cdmx")
+            s.esperar(
+                "document.getElementById('mapa').dataset.terreno === 'visible' "
+                "&& document.getElementById('mapa').dataset.relieveUrl.endsWith('data/CDMX/hillshade.webp') "
+                "&& Number(document.getElementById('mapa').dataset.edificios) > 0",
+                timeout=25,
+            )
+
+            s.cambiar_valor("#slider", 8)
+            s.esperar("document.getElementById('anio').textContent === '1880'", timeout=20)
+            self.assertEqual(
+                s.eval("document.getElementById('titulo-corte').textContent"),
+                "La Ciudad de México",
+            )
+            self.assertEqual(s.eval("document.getElementById('resumen-manzanas').textContent"), "683")
+            self.assertEqual(s.eval("document.getElementById('resumen-ha').textContent"), "· 550.9 ha")
+            s.eval("document.getElementById('btn-capas').click()")
+            s.esperar("document.getElementById('panel-capas').hidden === false")
+            s.eval("document.getElementById('capa-100').click()")
+            s.esperar("document.getElementById('mapa').dataset.aguaAnimada === '1'", timeout=10)
+            s.pulsar_tecla("Escape")
             self.assertEqual(s.errores_js(), [])
         finally:
             s.cerrar()

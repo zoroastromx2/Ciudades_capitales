@@ -25,11 +25,13 @@ export interface CorteMeta {
 export interface CiudadResumen {
   id: string;
   nombre: string;
+  slug?: string;
 }
 
 export interface Meta {
   ciudad: string;
   localidad: string;
+  slug?: string;
   crs_origen: string;
   bounds: [[number, number], [number, number]];
   cortes: CorteMeta[];

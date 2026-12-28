@@ -108,12 +108,22 @@ export function esTerrenoDem(valor: unknown): valor is TerrenoDem {
 }
 
 async function pedirJson<T>(ruta: string, signal?: AbortSignal): Promise<T> {
-  // no-cache: revalida con ETag para no reutilizar JSON de un deploy anterior.
-  const respuesta = await fetch(rutaPublica(ruta), { signal, cache: "no-cache" });
-  if (!respuesta.ok) {
-    throw new Error(`HTTP ${respuesta.status} al cargar ${ruta}`);
+  if (typeof DecompressionStream === "undefined") {
+    throw new Error(
+      "Este navegador no soporta datos comprimidos gzip (DecompressionStream).",
+    );
   }
-  return (await respuesta.json()) as T;
+  const rutaGz = `${ruta}.gz`;
+  // no-cache: revalida con ETag para no reutilizar JSON de un deploy anterior.
+  const respuesta = await fetch(rutaPublica(rutaGz), { signal, cache: "no-cache" });
+  if (!respuesta.ok) {
+    throw new Error(`HTTP ${respuesta.status} al cargar ${rutaGz}`);
+  }
+  if (!respuesta.body) {
+    throw new Error(`Respuesta vacía al cargar ${rutaGz}`);
+  }
+  const flujo = respuesta.body.pipeThrough(new DecompressionStream("gzip"));
+  return (await new Response(flujo).json()) as T;
 }
 
 function esStatsValidas(valor: unknown): boolean {
@@ -152,6 +162,8 @@ export function esMeta(valor: unknown): valor is Meta {
     esObjeto(valor) &&
     typeof valor.ciudad === "string" &&
     typeof valor.localidad === "string" &&
+    (valor.slug === undefined ||
+      (typeof valor.slug === "string" && valor.slug.length > 0)) &&
     typeof valor.crs_origen === "string" &&
     esBounds(valor.bounds) &&
     Array.isArray(valor.cortes) &&
@@ -193,6 +205,8 @@ export function esCiudades(valor: unknown): valor is CiudadResumen[] {
       !c.id ||
       typeof c.nombre !== "string" ||
       !c.nombre ||
+      (c.slug !== undefined &&
+        (typeof c.slug !== "string" || !c.slug)) ||
       ids.has(c.id)
     ) {
       return false;
@@ -204,7 +218,7 @@ export function esCiudades(valor: unknown): valor is CiudadResumen[] {
 
 export async function cargarCiudades(signal?: AbortSignal): Promise<CiudadResumen[]> {
   const datos = await pedirJson<unknown>("data/ciudades.json", signal);
-  if (!esCiudades(datos)) throw new Error("ciudades.json inválido");
+  if (!esCiudades(datos)) throw new Error("ciudades.json.gz inválido");
   return datos;
 }
 

@@ -9,6 +9,10 @@ export function slugCiudad(nombre: string): string {
     .replace(/^-+|-+$/g, "");
 }
 
+export function slugCiudadResumen(ciudad: CiudadResumen): string {
+  return ciudad.slug?.trim() || slugCiudad(ciudad.nombre);
+}
+
 export function ciudadDesdeUrl(
   ciudades: readonly CiudadResumen[],
   search: string,
@@ -20,6 +24,7 @@ export function ciudadDesdeUrl(
   return (
     ciudades.find(
       (ciudad) =>
+        slugCiudadResumen(ciudad) === valor ||
         slugCiudad(ciudad.nombre) === valor ||
         ciudad.id.toLowerCase() === valor,
     ) ?? null
@@ -28,7 +33,7 @@ export function ciudadDesdeUrl(
 
 export function urlConCiudad(href: string, ciudad: CiudadResumen): string {
   const url = new URL(href);
-  url.searchParams.set("ciudad", slugCiudad(ciudad.nombre));
+  url.searchParams.set("ciudad", slugCiudadResumen(ciudad));
   return url.toString();
 }
 
@@ -67,7 +72,7 @@ export function estadoDesdeUrl(search: string): EstadoUrl {
 
 export function urlConEstado(href: string, estado: OpcionesUrlEstado): string {
   const url = new URL(href);
-  url.searchParams.set("ciudad", slugCiudad(estado.ciudad.nombre));
+  url.searchParams.set("ciudad", slugCiudadResumen(estado.ciudad));
   if (estado.anio) {
     url.searchParams.set("anio", estado.anio);
   }

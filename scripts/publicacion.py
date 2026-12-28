@@ -2,10 +2,27 @@
 """Publica un directorio de datos completo con reemplazo al final."""
 from __future__ import annotations
 
+import gzip
+import json
 import os
 import shutil
 import tempfile
 from pathlib import Path
+
+
+def escribir_json_gz(ruta: Path, payload: object) -> None:
+    """Escribe JSON determinista comprimido con gzip (sin fecha en la cabecera)."""
+    ruta = Path(ruta)
+    ruta.parent.mkdir(parents=True, exist_ok=True)
+    datos = (json.dumps(payload, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
+    comprimido = gzip.compress(datos, compresslevel=9, mtime=0)
+    tmp = ruta.with_name(ruta.name + ".part")
+    tmp.write_bytes(comprimido)
+    tmp.replace(ruta)
+
+
+def leer_json_gz(ruta: Path) -> object:
+    return json.loads(gzip.decompress(Path(ruta).read_bytes()).decode("utf-8"))
 
 
 def _base_staging(out_dir: Path) -> Path:

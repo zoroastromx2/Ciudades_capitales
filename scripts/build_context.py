@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import json
 import math
 import shutil
 import tempfile
@@ -18,7 +17,7 @@ from rasterio.windows import Window, bounds as wbounds
 from rasterio.windows import from_bounds
 from rasterio.windows import transform as wtransform
 
-from publicacion import crear_staging, publicar_directorio
+from publicacion import crear_staging, escribir_json_gz, leer_json_gz, publicar_directorio
 
 
 class ErrorCoberturaDem(RuntimeError):
@@ -61,10 +60,10 @@ def tile_dem(bounds_meta: list, pad: float) -> tuple[str, str]:
 
 
 def leer_meta(out_dir: Path) -> dict:
-    ruta = out_dir / "meta.json"
+    ruta = out_dir / "meta.json.gz"
     if not ruta.is_file():
-        raise SystemExit(f"meta.json no encontrado en {out_dir}")
-    return json.loads(ruta.read_text(encoding="utf-8"))
+        raise SystemExit(f"meta.json.gz no encontrado en {out_dir}")
+    return leer_json_gz(ruta)
 
 
 def descargar(url: str, destino: Path, timeout: int = 180) -> None:
@@ -84,12 +83,6 @@ def descargar(url: str, destino: Path, timeout: int = 180) -> None:
         raise
 
 
-def escribir_json(ruta: Path, payload: dict) -> None:
-    tmp = ruta.with_name(ruta.name + ".part")
-    tmp.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
-    tmp.replace(ruta)
-
-
 def _construir_en_directorio(
     out_dir: Path,
     bounds_meta: list,
@@ -98,6 +91,7 @@ def _construir_en_directorio(
     exag_base: float = 4.0,
     factores: tuple[float, ...] = (0.5, 1.0, 1.5, 2.0),
     grid_terreno: int = 257,
+    calidad_webp: int = 82,
 ) -> None:
     if grid_terreno < 2:
         raise SystemExit("La malla del terreno debe tener al menos 2x2")
@@ -223,13 +217,17 @@ def _construir_en_directorio(
         nombre = "hillshade.webp" if abs(factor - 1.0) < 1e-9 else f"hillshade-{factor:g}.webp"
         webp_path = out_dir / nombre
         tmp = webp_path.with_name(webp_path.name + ".part")
-        img.save(tmp, format="WEBP", quality=82, method=6)
+        img.save(tmp, format="WEBP", quality=calidad_webp, method=6)
         tmp.replace(webp_path)
         variantes.append({"factor": factor, "url": nombre})
         print(f"hillshade {factor:g}x: {img.width}x{img.height}, {webp_path.stat().st_size / 1024:.0f} KB")
 
-    escribir_json(
-        out_dir / "hillshade.json",
+    for viejo in ("hillshade.json", "terreno.json"):
+        ruta_vieja = out_dir / viejo
+        if ruta_vieja.exists():
+            ruta_vieja.unlink()
+    escribir_json_gz(
+        out_dir / "hillshade.json.gz",
         {
             "fuente": "Copernicus DEM GLO-30 (ESA)",
             "bounds": bounds,
@@ -253,11 +251,11 @@ def _construir_en_directorio(
         "elevacionMax": int(elevaciones.max()),
         "elevaciones": elevaciones.flatten().tolist(),
     }
-    escribir_json(out_dir / "terreno.json", terreno)
+    escribir_json_gz(out_dir / "terreno.json.gz", terreno)
     print(
         f"terreno: {grid_terreno}x{grid_terreno}, base={elevacion_base} m, "
         f"rango={terreno['elevacionMin']}..{terreno['elevacionMax']} m, "
-        f"{(out_dir / 'terreno.json').stat().st_size / 1024:.0f} KB"
+        f"{(out_dir / 'terreno.json.gz').stat().st_size / 1024:.0f} KB"
     )
 
 
@@ -269,7 +267,10 @@ def construir_contexto(
     exag_base: float = 4.0,
     factores: tuple[float, ...] = (0.5, 1.0, 1.5, 2.0),
     grid_terreno: int = 257,
+    calidad_webp: int = 82,
 ) -> None:
+    if not 1 <= calidad_webp <= 100:
+        raise SystemExit("La calidad WebP debe estar entre 1 y 100")
     final = out_dir.resolve()
     staging = crear_staging(final)
     try:
@@ -281,6 +282,7 @@ def construir_contexto(
             exag_base=exag_base,
             factores=factores,
             grid_terreno=grid_terreno,
+            calidad_webp=calidad_webp,
         )
         publicar_directorio(staging, final)
     finally:
@@ -290,11 +292,12 @@ def construir_contexto(
 
 def main() -> None:
     ap = argparse.ArgumentParser(description="Genera variantes de hillshade y terreno 3D para el sitio SIHCA")
-    ap.add_argument("--out", type=Path, required=True, help="Carpeta de una ciudad (con meta.json)")
+    ap.add_argument("--out", type=Path, required=True, help="Carpeta de una ciudad (con meta.json.gz)")
     ap.add_argument("--cache", type=Path, default=Path(tempfile.gettempdir()) / "sihca_contexto")
     ap.add_argument("--exag-base", type=float, default=4.0)
     ap.add_argument("--factores", default="0.5,1,1.5,2")
     ap.add_argument("--grid", type=int, default=257, help="Resolución NxN de la malla del terreno")
+    ap.add_argument("--calidad-webp", type=int, default=82, help="Calidad WebP de hillshade (1-100)")
     args = ap.parse_args()
     factores = tuple(float(x) for x in args.factores.split(",") if x.strip())
     if not factores:
@@ -307,6 +310,7 @@ def main() -> None:
         exag_base=args.exag_base,
         factores=factores,
         grid_terreno=args.grid,
+        calidad_webp=args.calidad_webp,
     )
 
 

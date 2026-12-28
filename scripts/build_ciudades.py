@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-"""Genera web/public/data/ciudades.json desde las carpetas de ciudad."""
+"""Genera web/public/data/ciudades.json.gz desde las carpetas de ciudad."""
 from __future__ import annotations
 
 import argparse
-import json
 from pathlib import Path
 
+from publicacion import escribir_json_gz, leer_json_gz
+
 # Orden oficial de las entidades ya publicadas; las demás van al final por id.
-ORDEN = ["AGUASCA", "MEXICALI", "LAPAZ", "CAMPECHE", "SALTILLO", "HERMOSIL"]
+ORDEN = ["AGUASCA", "MEXICALI", "LAPAZ", "CAMPECHE", "SALTILLO", "HERMOSIL", "CDMX"]
 
 
 def main() -> None:
@@ -17,26 +18,29 @@ def main() -> None:
     out: Path = args.out
     ciudades = []
     for carpeta in sorted(out.iterdir()):
-        meta_path = carpeta / "meta.json"
+        meta_path = carpeta / "meta.json.gz"
         if not carpeta.is_dir() or not meta_path.is_file():
             continue
-        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        meta = leer_json_gz(meta_path)
         if meta.get("localidad") != carpeta.name:
             raise SystemExit(
                 f"localidad {meta.get('localidad')!r} no coincide con la carpeta {carpeta.name!r}"
             )
         if not isinstance(meta.get("ciudad"), str) or not meta["ciudad"]:
             raise SystemExit(f"ciudad inválida en {meta_path}")
-        ciudades.append({"id": carpeta.name, "nombre": meta["ciudad"]})
+        entrada = {"id": carpeta.name, "nombre": meta["ciudad"]}
+        if "slug" in meta:
+            if not isinstance(meta["slug"], str) or not meta["slug"]:
+                raise SystemExit(f"slug inválido en {meta_path}")
+            entrada["slug"] = meta["slug"]
+        ciudades.append(entrada)
     if not ciudades:
-        raise SystemExit(f"No hay carpetas de ciudad con meta.json en {out}")
+        raise SystemExit(f"No hay carpetas de ciudad con meta.json.gz en {out}")
     ciudades.sort(key=lambda c: (ORDEN.index(c["id"]) if c["id"] in ORDEN else len(ORDEN), c["id"]))
-    tmp = out / "ciudades.json.part"
-    tmp.write_text(
-        json.dumps(ciudades, ensure_ascii=False, separators=(",", ":")) + "\n",
-        encoding="utf-8",
-    )
-    tmp.replace(out / "ciudades.json")
+    viejo = out / "ciudades.json"
+    if viejo.exists():
+        viejo.unlink()
+    escribir_json_gz(out / "ciudades.json.gz", ciudades)
     print("ciudades: " + ", ".join(f"{c['id']} ({c['nombre']})" for c in ciudades))
 
 
