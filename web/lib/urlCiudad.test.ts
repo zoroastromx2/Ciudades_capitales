@@ -10,29 +10,42 @@ import type { CiudadResumen } from "./tipos";
 
 const ciudades: CiudadResumen[] = [
   { id: "AGUASCA", nombre: "Aguascalientes" },
-  { id: "MEXICALI", nombre: "Baja California" },
-  { id: "LAPAZ", nombre: "Baja California Sur" },
-  { id: "HERMOSIL", nombre: "Sonora" },
+  { id: "MEXICALI", nombre: "Mexicali", aliases: ["baja-california"] },
+  { id: "LAPAZ", nombre: "La Paz", aliases: ["baja-california-sur"] },
+  { id: "CAMPECHE", nombre: "Campeche" },
+  { id: "SALTILLO", nombre: "Saltillo", aliases: ["coahuila"] },
+  { id: "HERMOSIL", nombre: "Hermosillo", aliases: ["sonora"] },
   { id: "CDMX", nombre: "Ciudad de México", slug: "cdmx" },
+  { id: "GUADALA", nombre: "Guadalajara" },
+  { id: "MONTERRE", nombre: "Monterrey" },
 ];
+const HERMOSIL = ciudades.find((c) => c.id === "HERMOSIL")!;
+const CDMX = ciudades.find((c) => c.id === "CDMX")!;
+const GUADALA = ciudades.find((c) => c.id === "GUADALA")!;
 
 describe("URL por ciudad", () => {
   it("genera slugs legibles sin acentos", () => {
     expect(slugCiudad("Aguascalientes")).toBe("aguascalientes");
     expect(slugCiudad("Baja California Sur")).toBe("baja-california-sur");
-    expect(slugCiudad("Sonora")).toBe("sonora");
+    expect(slugCiudad("La Paz")).toBe("la-paz");
+    expect(slugCiudad("Guadalajara")).toBe("guadalajara");
+    expect(slugCiudad("Monterrey")).toBe("monterrey");
     expect(slugCiudad("Ciudad de México")).toBe("ciudad-de-mexico");
     expect(slugCiudad("  México  ")).toBe("mexico");
   });
 
-  it("encuentra la ciudad por slug o por id sin distinguir mayúsculas", () => {
+  it("encuentra la ciudad por slug canónico, alias, slug derivado o id", () => {
+    expect(ciudadDesdeUrl(ciudades, "?ciudad=hermosillo")?.id).toBe("HERMOSIL");
     expect(ciudadDesdeUrl(ciudades, "?ciudad=sonora")?.id).toBe("HERMOSIL");
     expect(ciudadDesdeUrl(ciudades, "?ciudad=baja-california-sur")?.id).toBe("LAPAZ");
+    expect(ciudadDesdeUrl(ciudades, "?ciudad=la-paz")?.id).toBe("LAPAZ");
     expect(ciudadDesdeUrl(ciudades, "?ciudad=hermosil")?.id).toBe("HERMOSIL");
     expect(ciudadDesdeUrl(ciudades, "?ciudad=HERMOSIL")?.id).toBe("HERMOSIL");
     expect(ciudadDesdeUrl(ciudades, "?ciudad=cdmx")?.id).toBe("CDMX");
     expect(ciudadDesdeUrl(ciudades, "?ciudad=CDMX")?.id).toBe("CDMX");
     expect(ciudadDesdeUrl(ciudades, "?ciudad=ciudad-de-mexico")?.id).toBe("CDMX");
+    expect(ciudadDesdeUrl(ciudades, "?ciudad=guadalajara")?.id).toBe("GUADALA");
+    expect(ciudadDesdeUrl(ciudades, "?ciudad=monterrey")?.id).toBe("MONTERRE");
     expect(ciudadDesdeUrl(ciudades, "?ciudad=desconocida")).toBeNull();
     expect(ciudadDesdeUrl(ciudades, "")).toBeNull();
     expect(ciudadDesdeUrl(ciudades, "?otro=1")).toBeNull();
@@ -41,25 +54,29 @@ describe("URL por ciudad", () => {
   it("actualiza el parámetro ciudad conservando otros parámetros y el hash", () => {
     const url = urlConCiudad(
       "https://zoroastromx2.github.io/Ciudades_capitales/?x=1#mapa",
-      ciudades[3],
+      HERMOSIL,
     );
     const parsed = new URL(url);
     expect(parsed.pathname).toBe("/Ciudades_capitales/");
-    expect(parsed.searchParams.get("ciudad")).toBe("sonora");
+    expect(parsed.searchParams.get("ciudad")).toBe("hermosillo");
     expect(parsed.searchParams.get("x")).toBe("1");
     expect(parsed.hash).toBe("#mapa");
     const local = new URL(
-      urlConCiudad("http://localhost:3000/?ciudad=aguascalientes", ciudades[3]),
+      urlConCiudad("http://localhost:3000/?ciudad=sonora", HERMOSIL),
     );
-    expect(local.searchParams.get("ciudad")).toBe("sonora");
+    expect(local.searchParams.get("ciudad")).toBe("hermosillo");
     const cdmx = new URL(
-      urlConCiudad("http://localhost:3000/?ciudad=aguascalientes", ciudades[4]),
+      urlConCiudad("http://localhost:3000/?ciudad=aguascalientes", CDMX),
     );
     expect(cdmx.searchParams.get("ciudad")).toBe("cdmx");
+    const guadalajara = new URL(
+      urlConCiudad("http://localhost:3000/?ciudad=aguascalientes", GUADALA),
+    );
+    expect(guadalajara.searchParams.get("ciudad")).toBe("guadalajara");
   });
 
   it("lee y sincroniza año, vista 3D y capas en la URL", () => {
-    expect(estadoDesdeUrl("?ciudad=sonora&anio=1965&vista=3d&capas=501,012,501")).toEqual({
+    expect(estadoDesdeUrl("?ciudad=hermosillo&anio=1965&vista=3d&capas=501,012,501")).toEqual({
       anio: "1965",
       vista3D: true,
       capas: ["501", "012"],
@@ -83,8 +100,8 @@ describe("URL por ciudad", () => {
     expect(parsed.searchParams.get("otro")).toBe("1");
     expect(parsed.hash).toBe("#sec");
     const cdmx = new URL(
-      urlConEstado("http://localhost:3000/", {
-        ciudad: ciudades[4],
+      urlConEstado("http://localhost:3000/?ciudad=sonora", {
+        ciudad: CDMX,
         anio: "1880",
       }),
     );

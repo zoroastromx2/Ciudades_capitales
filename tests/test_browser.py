@@ -1030,15 +1030,19 @@ class TestNavegador(unittest.TestCase):
         s.esperar("document.getElementById('titulo-corte')?.textContent === 'Villa de la Asunción'", timeout=12)
         self.assertEqual(
             s.eval("[...document.querySelectorAll('#selector-ciudad option')].map(o => o.value).join(',')"),
-            "AGUASCA,MEXICALI,LAPAZ,CAMPECHE,SALTILLO,HERMOSIL,CDMX",
+            "AGUASCA,MEXICALI,LAPAZ,CAMPECHE,SALTILLO,HERMOSIL,CDMX,GUADALA,MONTERRE",
+        )
+        self.assertEqual(
+            s.eval("[...document.querySelectorAll('#selector-ciudad option')].map(o => o.textContent).join(',')"),
+            "Aguascalientes,Mexicali,La Paz,Campeche,Saltillo,Hermosillo,Ciudad de México,Guadalajara,Monterrey",
         )
         s.seleccionar("#selector-ciudad", "MEXICALI")
         s.esperar("document.getElementById('anio').textContent === '1902'", timeout=15)
         self.assertEqual(s.eval("document.getElementById('titulo-corte').textContent"), "Pueblo de Mexicali")
         self.assertEqual(s.eval("document.getElementById('selector-ciudad').value"), "MEXICALI")
         self.assertEqual(s.eval("document.getElementById('resumen-manzanas').textContent"), "39")
-        self.assertIn("Baja California", s.eval("document.getElementById('mapa').getAttribute('aria-label')"))
-        self.assertIn("Baja California", s.eval("document.title"))
+        self.assertIn("Mexicali", s.eval("document.getElementById('mapa').getAttribute('aria-label')"))
+        self.assertIn("Mexicali", s.eval("document.title"))
         self.assertEqual(s.eval("document.querySelectorAll('#capas input[type=checkbox]').length"), 7)
         s.esperar(
             "document.getElementById('mapa').dataset.terreno === 'visible' "
@@ -1065,16 +1069,17 @@ class TestNavegador(unittest.TestCase):
                 "Real Precidio de San Pedro de la Conquista del Pitic",
             )
             self.assertEqual(s.eval("document.getElementById('resumen-manzanas').textContent"), "19")
-            self.assertIn("Sonora", s.eval("document.getElementById('mapa').getAttribute('aria-label')"))
-            self.assertIn("Sonora", s.eval("document.title"))
+            self.assertIn("Hermosillo", s.eval("document.getElementById('mapa').getAttribute('aria-label')"))
+            self.assertIn("Hermosillo", s.eval("document.title"))
             s.esperar(
                 "document.getElementById('mapa').dataset.terreno === 'visible' "
                 "&& Number(document.getElementById('mapa').dataset.edificios) > 0",
                 timeout=12,
             )
+            s.esperar("new URL(location.href).searchParams.get('ciudad') === 'hermosillo'")
             self.assertEqual(
                 s.eval("new URL(location.href).searchParams.get('ciudad')"),
-                "sonora",
+                "hermosillo",
             )
             s.eval(
                 "Object.defineProperty(navigator, 'clipboard', {"
@@ -1082,16 +1087,16 @@ class TestNavegador(unittest.TestCase):
                 " configurable: true })"
             )
             s.eval("document.getElementById('btn-copiar-enlace').click()")
-            s.esperar("window.__linkCopiado?.includes('ciudad=sonora')")
+            s.esperar("window.__linkCopiado?.includes('ciudad=hermosillo')")
             s.esperar("document.getElementById('btn-copiar-enlace').textContent.includes('Copiado')")
             self.assertEqual(
                 s.eval("window.__linkCopiado"),
-                self.servidor.url + "?ciudad=sonora&anio=1748&vista=2d&capas=012",
+                self.servidor.url + "?ciudad=hermosillo&anio=1748&vista=2d&capas=012",
             )
 
             s.seleccionar("#selector-ciudad", "MEXICALI")
             s.esperar("document.getElementById('anio').textContent === '1902'", timeout=15)
-            s.esperar("new URL(location.href).searchParams.get('ciudad') === 'baja-california'")
+            s.esperar("new URL(location.href).searchParams.get('ciudad') === 'mexicali'")
             self.assertEqual(
                 s.eval("document.getElementById('btn-copiar-enlace').textContent"),
                 "Copiar enlace",
@@ -1130,6 +1135,62 @@ class TestNavegador(unittest.TestCase):
             )
             self.assertEqual(s.eval("document.getElementById('resumen-manzanas').textContent"), "683")
             self.assertEqual(s.eval("document.getElementById('resumen-ha').textContent"), "· 550.9 ha")
+            s.eval("document.getElementById('btn-capas').click()")
+            s.esperar("document.getElementById('panel-capas').hidden === false")
+            s.eval("document.getElementById('capa-100').click()")
+            s.esperar("document.getElementById('mapa').dataset.aguaAnimada === '1'", timeout=10)
+            s.pulsar_tecla("Escape")
+            self.assertEqual(s.errores_js(), [])
+        finally:
+            s.cerrar()
+
+    def test_guadalajara_y_monterrey_url_y_cortes(self):
+        s = SesionNavegador(self.servidor.url + "?ciudad=guadalajara")
+        try:
+            s.esperar("document.getElementById('selector-ciudad')?.value === 'GUADALA'", timeout=20)
+            s.esperar("document.getElementById('anio')?.textContent === '1595'", timeout=15)
+            self.assertEqual(
+                s.eval("document.getElementById('titulo-corte').textContent"),
+                "Ciudad de Guadalajara",
+            )
+            self.assertEqual(s.eval("document.getElementById('resumen-manzanas').textContent"), "43")
+            self.assertIn("Guadalajara", s.eval("document.getElementById('mapa').getAttribute('aria-label')"))
+            self.assertIn("Guadalajara", s.eval("document.title"))
+            self.assertEqual(s.eval("new URL(location.href).searchParams.get('ciudad')"), "guadalajara")
+            s.esperar(
+                "document.getElementById('mapa').dataset.terreno === 'visible' "
+                "&& document.getElementById('mapa').dataset.relieveUrl.endsWith('data/GUADALA/hillshade.webp') "
+                "&& Number(document.getElementById('mapa').dataset.edificios) > 0",
+                timeout=20,
+            )
+            self.assertEqual(s.errores_js(), [])
+        finally:
+            s.cerrar()
+
+        s = SesionNavegador(self.servidor.url + "?ciudad=monterrey")
+        try:
+            s.esperar("document.getElementById('selector-ciudad')?.value === 'MONTERRE'", timeout=20)
+            s.esperar("document.getElementById('anio')?.textContent === '1765'", timeout=15)
+            self.assertEqual(
+                s.eval("document.getElementById('titulo-corte').textContent"),
+                "Ciudad de Monterrey",
+            )
+            self.assertEqual(s.eval("document.getElementById('resumen-manzanas').textContent"), "190")
+            self.assertIn("Monterrey", s.eval("document.getElementById('mapa').getAttribute('aria-label')"))
+            self.assertIn("Monterrey", s.eval("document.title"))
+            self.assertEqual(s.eval("new URL(location.href).searchParams.get('ciudad')"), "monterrey")
+            s.esperar(
+                "document.getElementById('mapa').dataset.terreno === 'visible' "
+                "&& document.getElementById('mapa').dataset.relieveUrl.endsWith('data/MONTERRE/hillshade.webp') "
+                "&& Number(document.getElementById('mapa').dataset.edificios) > 0",
+                timeout=20,
+            )
+            s.cambiar_valor("#slider", 6)
+            s.esperar("document.getElementById('anio').textContent === '1993'", timeout=20)
+            self.assertEqual(
+                s.eval("document.getElementById('titulo-corte').textContent"),
+                "Ciudad de Monterrey",
+            )
             s.eval("document.getElementById('btn-capas').click()")
             s.esperar("document.getElementById('panel-capas').hidden === false")
             s.eval("document.getElementById('capa-100').click()")

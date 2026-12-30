@@ -28,12 +28,14 @@ TITULOS_ESPERADOS = [
 
 CIUDADES_ESPERADAS = [
     {"id": "AGUASCA", "nombre": "Aguascalientes"},
-    {"id": "MEXICALI", "nombre": "Baja California"},
-    {"id": "LAPAZ", "nombre": "Baja California Sur"},
+    {"id": "MEXICALI", "nombre": "Mexicali", "aliases": ["baja-california"]},
+    {"id": "LAPAZ", "nombre": "La Paz", "aliases": ["baja-california-sur"]},
     {"id": "CAMPECHE", "nombre": "Campeche"},
-    {"id": "SALTILLO", "nombre": "Coahuila"},
-    {"id": "HERMOSIL", "nombre": "Sonora"},
+    {"id": "SALTILLO", "nombre": "Saltillo", "aliases": ["coahuila"]},
+    {"id": "HERMOSIL", "nombre": "Hermosillo", "aliases": ["sonora"]},
     {"id": "CDMX", "nombre": "Ciudad de México", "slug": "cdmx"},
+    {"id": "GUADALA", "nombre": "Guadalajara"},
+    {"id": "MONTERRE", "nombre": "Monterrey"},
 ]
 CORTES_ESPERADOS = {
     "AGUASCA": [f"{i:02d}" for i in range(1, 10)],
@@ -43,6 +45,8 @@ CORTES_ESPERADOS = {
     "SALTILLO": ["01", "02", "03", "04", "05", "06", "07", "08"],
     "HERMOSIL": ["01", "02", "03", "04", "05", "06", "07", "08"],
     "CDMX": [f"{i:02d}" for i in range(1, 14)],
+    "GUADALA": ["01", "03", "04", "06", "08", "10", "12", "14", "17"],
+    "MONTERRE": ["01", "02", "03", "04", "05", "06", "07"],
 }
 CDMX_TITULOS = [
     "La Ciudad de México Tenochtitlan",
@@ -59,7 +63,8 @@ CORTES_MEXICALI = CORTES_ESPERADOS["MEXICALI"]
 ANIOS_MEXICALI = ["1902", "1932", "1949", "1968", "1975", "1993"]
 CIUDADES_NUEVAS = {
     "LAPAZ": {
-        "ciudad": "Baja California Sur",
+        "ciudad": "La Paz",
+        "aliases": ["baja-california-sur"],
         "crs": "EPSG:32612",
         "anios": ["1886", "1907", "1932", "1944", "1965", "1973", "1981", "1993"],
         "titulos": ["La Paz", "La Paz"] + ["Ciudad de la Paz"] * 6,
@@ -85,7 +90,8 @@ CIUDADES_NUEVAS = {
         "stats_012": ((88, 14.0), (2314, 2819.5)),
     },
     "SALTILLO": {
-        "ciudad": "Coahuila",
+        "ciudad": "Saltillo",
+        "aliases": ["coahuila"],
         "crs": "EPSG:32614",
         "anios": ["1835", "1878", "1902", "1917", "1926", "1948", "1971", "1993"],
         "titulos": ["La Villa de Saltillo"] + ["Ciudad de Saltillo"] * 7,
@@ -94,7 +100,8 @@ CIUDADES_NUEVAS = {
         "stats_012": ((104, 158.1), (6230, 3648.1)),
     },
     "HERMOSIL": {
-        "ciudad": "Sonora",
+        "ciudad": "Hermosillo",
+        "aliases": ["sonora"],
         "crs": "EPSG:32612",
         "anios": ["1748", "1783", "1835", "1895", "1916", "1947", "1966", "1993"],
         "titulos": [
@@ -114,6 +121,24 @@ CIUDADES_NUEVAS = {
         "capas": 136,
         "stats_012": ((5713, 130.9), (49222, 45064.2)),
     },
+    "GUADALA": {
+        "ciudad": "Guadalajara",
+        "crs": "EPSG:32613",
+        "anios": ["1595", "1745", "1800", "1863", "1896", "1920", "1942", "1960", "1993"],
+        "titulos": ["Ciudad de Guadalajara"] * 9,
+        "bounds": ((20.5, 20.8), (-103.5, -103.2)),
+        "capas": 75,
+        "stats_012": ((43, 27.7), (12265, 8165.9)),
+    },
+    "MONTERRE": {
+        "ciudad": "Monterrey",
+        "crs": "EPSG:32614",
+        "anios": ["1765", "1846", "1894", "1922", "1945", "1970", "1993"],
+        "titulos": ["Ciudad de Monterrey"] * 7,
+        "bounds": ((25.4, 25.9), (-100.5, -100.1)),
+        "capas": 67,
+        "stats_012": ((190, 1.3), (11100, 6112.7)),
+    },
 }
 ELEVACIONES_ESPERADAS = {
     "AGUASCA": (1000, 4000),
@@ -123,6 +148,8 @@ ELEVACIONES_ESPERADAS = {
     "SALTILLO": (500, 4000),
     "HERMOSIL": (0, 1000),
     "CDMX": (2000, 4200),
+    "GUADALA": (500, 3500),
+    "MONTERRE": (0, 3500),
 }
 
 
@@ -226,7 +253,8 @@ class TestDatosGenerados(unittest.TestCase):
     def test_indice_y_meta_baja_california(self):
         self.assertEqual(cargar_ciudades(), CIUDADES_ESPERADAS)
         meta = cargar_meta("MEXICALI")
-        self.assertEqual(meta["ciudad"], "Baja California")
+        self.assertEqual(meta["ciudad"], "Mexicali")
+        self.assertEqual(meta["aliases"], ["baja-california"])
         self.assertEqual(meta["localidad"], "MEXICALI")
         self.assertEqual(meta["crs_origen"], "EPSG:32611")
         self.assertEqual([c["corte"] for c in meta["cortes"]], CORTES_MEXICALI)
@@ -249,6 +277,7 @@ class TestDatosGenerados(unittest.TestCase):
         for localidad, esperado in CIUDADES_NUEVAS.items():
             meta = cargar_meta(localidad)
             self.assertEqual(meta["ciudad"], esperado["ciudad"])
+            self.assertEqual(meta.get("aliases"), esperado.get("aliases"))
             self.assertEqual(meta["localidad"], localidad)
             self.assertEqual(meta["crs_origen"], esperado["crs"])
             self.assertEqual([c["corte"] for c in meta["cortes"]], CORTES_ESPERADOS[localidad])
@@ -276,6 +305,8 @@ class TestDatosGenerados(unittest.TestCase):
             "SALTILLO": ((25.1, 25.7), (-101.3, -100.6)),
             "HERMOSIL": ((28.8, 29.3), (-111.3, -110.7)),
             "CDMX": ((19.1, 19.65), (-99.4, -98.9)),
+            "GUADALA": ((20.5, 20.8), (-103.5, -103.2)),
+            "MONTERRE": ((25.4, 25.9), (-100.5, -100.1)),
         }
         for localidad, ((lat_a, lat_b), (lon_a, lon_b)) in rangos.items():
             meta = cargar_meta(localidad)
@@ -385,6 +416,8 @@ class TestDatosGenerados(unittest.TestCase):
             "SALTILLO": (32456, 3669),
             "HERMOSIL": (27257, 2925),
             "CDMX": (188672, 33853),
+            "GUADALA": (53242, 6867),
+            "MONTERRE": (81908, 8128),
         }
         for localidad, cortes in CORTES_ESPERADOS.items():
             meta = cargar_meta(localidad)
@@ -457,6 +490,21 @@ class TestDatosGenerados(unittest.TestCase):
                 )
             )
 
+    def test_monterrey_colores_y_texto_reparados(self):
+        meta = cargar_meta("MONTERRE")
+        legados = {"221", "226", "241", "249", "250", "251", "253"}
+        for corte_meta in meta["cortes"]:
+            colores = {c["color"] for c in corte_meta["capas"]}
+            self.assertFalse(colores & legados, corte_meta["corte"])
+        capas_07 = {c["layer"]: c["color"] for c in meta["cortes"][6]["capas"]}
+        self.assertEqual(capas_07["100"], "5")
+        self.assertEqual(capas_07["200"], "7")
+        self.assertEqual(capas_07["3A0"], "3")
+        self.assertEqual(capas_07["210"], "35")
+        for ruta in (DATA / "MONTERRE").rglob("*.json.gz"):
+            texto = gzip.decompress(ruta.read_bytes()).decode("utf-8")
+            self.assertNotIn("■", texto, f"carácter heredado en {ruta.name}")
+
     def test_peso_sitio(self):
         for localidad in CORTES_ESPERADOS:
             peso = sum(p.stat().st_size for p in (DATA / localidad).rglob("*") if p.is_file())
@@ -499,16 +547,19 @@ class TestDatosGenerados(unittest.TestCase):
         self.assertIn("AGUASCA", build_data.CIUDADES)
         self.assertEqual(build_data.CIUDADES["AGUASCA"]["nombre"], "Aguascalientes")
         self.assertIn("MEXICALI", build_data.CIUDADES)
-        self.assertEqual(build_data.CIUDADES["MEXICALI"]["nombre"], "Baja California")
         for localidad, nombre in [
-            ("LAPAZ", "Baja California Sur"),
+            ("LAPAZ", "La Paz"),
             ("CAMPECHE", "Campeche"),
-            ("SALTILLO", "Coahuila"),
-            ("HERMOSIL", "Sonora"),
+            ("SALTILLO", "Saltillo"),
+            ("HERMOSIL", "Hermosillo"),
             ("CDMX", "Ciudad de México"),
+            ("GUADALA", "Guadalajara"),
+            ("MONTERRE", "Monterrey"),
         ]:
             self.assertIn(localidad, build_data.CIUDADES)
             self.assertEqual(build_data.CIUDADES[localidad]["nombre"], nombre)
+        self.assertEqual(build_data.CIUDADES["MEXICALI"]["nombre"], "Mexicali")
+        self.assertEqual(build_data.CIUDADES["MEXICALI"]["aliases"], ("baja-california",))
         self.assertEqual(build_data.CIUDADES["CDMX"]["fuente"], "Distrito")
         self.assertEqual(build_data.CIUDADES["CDMX"]["slug"], "cdmx")
         url, filename = build_context.tile_dem(self.meta["bounds"], 0.05)
@@ -545,6 +596,12 @@ class TestDatosGenerados(unittest.TestCase):
         )
         with self.assertRaises(SystemExit):
             build_context.tile_dem(cargar_meta("CDMX")["bounds"], 0.05)
+        url_gd, filename_gd = build_context.tile_dem(cargar_meta("GUADALA")["bounds"], 0.05)
+        self.assertEqual(filename_gd, "copernicus_N20_W104.tif")
+        self.assertIn("Copernicus_DSM_COG_10_N20_00_W104_00_DEM", url_gd)
+        url_mt, filename_mt = build_context.tile_dem(cargar_meta("MONTERRE")["bounds"], 0.05)
+        self.assertEqual(filename_mt, "copernicus_N25_W101.tif")
+        self.assertIn("Copernicus_DSM_COG_10_N25_00_W101_00_DEM", url_mt)
         with self.assertRaises(SystemExit):
             build_context.tile_dem([[10.1, -102.1], [10.2, -102.0]], 0.05)
 
@@ -663,11 +720,11 @@ class TestDatosGenerados(unittest.TestCase):
                     else cargar_corte(corte, localidad)
                 )
 
-                # capas: nombres reparados, colores y activo iguales a la fuente
+                # capas: nombres y colores normalizados, activo igual a la fuente
                 capas_src = {
                     r[0]: {
                         "nombre": build_data.reparar_texto(r[1]),
-                        "color": str(r[2]),
+                        "color": build_data.normalizar_color(r[2]),
                         "activo": bool(r[3]),
                     }
                     for r in con.execute(
@@ -769,6 +826,10 @@ class TestDatosGenerados(unittest.TestCase):
                         "12": 0,
                         "13": 0,
                     }[corte]
+                elif localidad == "GUADALA":
+                    simbolo_esperado = 15
+                elif localidad == "MONTERRE":
+                    simbolo_esperado = 14 if corte == "07" else 28
                 else:
                     simbolo_esperado = 15
                 titulo_esperado = {
@@ -781,6 +842,8 @@ class TestDatosGenerados(unittest.TestCase):
                     "CDMX": lambda c: {
                         "01": 3, "02": 2, "03": 4, "04": 4, "05": 4, "06": 4
                     }.get(c, 2),
+                    "GUADALA": lambda c: 1,
+                    "MONTERRE": lambda c: 1,
                 }[localidad](corte)
                 self.assertEqual(
                     excluidos_simbolo, simbolo_esperado,

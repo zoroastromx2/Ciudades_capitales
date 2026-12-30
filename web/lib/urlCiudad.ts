@@ -26,7 +26,8 @@ export function ciudadDesdeUrl(
       (ciudad) =>
         slugCiudadResumen(ciudad) === valor ||
         slugCiudad(ciudad.nombre) === valor ||
-        ciudad.id.toLowerCase() === valor,
+        ciudad.id.toLowerCase() === valor ||
+        (ciudad.aliases ?? []).some((alias) => alias.toLowerCase() === valor),
     ) ?? null
   );
 }

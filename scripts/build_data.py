@@ -24,11 +24,13 @@ CIUDADES = {
         "simbolo_polilinea_bbox": (771200.0, 2428200.0, 772900.0, 2429700.0),
     },
     "MEXICALI": {
-        "nombre": "Baja California",
+        "nombre": "Mexicali",
+        "aliases": ("baja-california",),
         "simbolo_arcos": (),
     },
     "LAPAZ": {
-        "nombre": "Baja California Sur",
+        "nombre": "La Paz",
+        "aliases": ("baja-california-sur",),
         "simbolo_arcos": (
             (566207.8523015976, 2675304.8271980286),
             (567236.553609848, 2675385.4968032837),
@@ -44,7 +46,8 @@ CIUDADES = {
         "simbolo_polilinea_bbox": (754035.0, 2200665.0, 755735.0, 2202165.0),
     },
     "SALTILLO": {
-        "nombre": "Coahuila",
+        "nombre": "Saltillo",
+        "aliases": ("coahuila",),
         "simbolo_arcos": (
             (290014.1980948448, 2825837.946281433),
             (291557.2506389618, 2825958.952747345),
@@ -52,7 +55,8 @@ CIUDADES = {
         "simbolo_polilinea_bbox": (289480.0, 2823750.0, 292030.0, 2825830.0),
     },
     "HERMOSIL": {
-        "nombre": "Sonora",
+        "nombre": "Hermosillo",
+        "aliases": ("sonora",),
         "simbolo_arcos": (
             (493178.29635190964, 3224244.514842987),
             (494206.99766016006, 3224325.1844444275),
@@ -137,6 +141,27 @@ CIUDADES = {
             },
         },
     },
+    "GUADALA": {
+        "nombre": "Guadalajara",
+        "simbolo_arcos": (
+            (666753.7, 2294100.9),
+            (667782.4, 2294181.6),
+        ),
+        "simbolo_polilinea_bbox": (666300.0, 2292600.0, 668200.0, 2294200.0),
+    },
+    "MONTERRE": {
+        "nombre": "Monterrey",
+        "correcciones_titulo": {"Ciudad Monterrey": "Ciudad de Monterrey"},
+        "simbolos": {
+            "01": {"simbolo_arcos": (), "simbolo_polilinea_bbox": (359220.0, 2855780.0, 360960.0, 2856180.0)},
+            "02": {"simbolo_arcos": (), "simbolo_polilinea_bbox": (358260.0, 2855770.0, 360000.0, 2856170.0)},
+            "03": {"simbolo_arcos": (), "simbolo_polilinea_bbox": (358980.0, 2856280.0, 360720.0, 2856680.0)},
+            "04": {"simbolo_arcos": (), "simbolo_polilinea_bbox": (358950.0, 2856750.0, 360680.0, 2857150.0)},
+            "05": {"simbolo_arcos": (), "simbolo_polilinea_bbox": (358950.0, 2857070.0, 360680.0, 2857470.0)},
+            "06": {"simbolo_arcos": (), "simbolo_polilinea_bbox": (359010.0, 2856460.0, 360740.0, 2856860.0)},
+            "07": {"simbolo_arcos": (), "simbolo_polilinea_bbox": (358760.0, 2859380.0, 360490.0, 2859780.0)},
+        },
+    },
 }
 TITULO_LAYER = "012"
 CONECTORES_TITULO = {"de", "del", "la", "las", "los", "y", "e"}
@@ -149,6 +174,7 @@ REEMPLAZOS_TEXTO = {
     "³": "ü",
     "ß": "á",
     "Ú": "é",
+    "■": "ü",
 }
 REEMPLAZOS_TEXTO_MAYUS = {
     "Ð": "Ñ",
@@ -158,7 +184,22 @@ REEMPLAZOS_TEXTO_MAYUS = {
     "³": "Ü",
     "ß": "Á",
     "Ú": "É",
+    "■": "Ü",
 }
+REEMPLAZOS_COLOR = {
+    "221": "35",
+    "226": "30",
+    "241": "15",
+    "249": "7",
+    "250": "6",
+    "251": "5",
+    "253": "3",
+}
+
+
+def normalizar_color(color) -> str:
+    valor = str(color)
+    return REEMPLAZOS_COLOR.get(valor, valor)
 
 
 def reparar_texto(valor):
@@ -173,7 +214,7 @@ def reparar_texto(valor):
         )
         return "".join(tabla.get(char, char) for char in palabra)
 
-    return re.sub(r"(?:[^\W\d_]|[¾▄³])+", reparar_palabra, valor, flags=re.UNICODE)
+    return re.sub(r"(?:[^\W\d_]|[¾▄³■])+", reparar_palabra, valor, flags=re.UNICODE)
 
 
 def _cfg_simbolo(cfg: dict, corte) -> dict:
@@ -215,7 +256,10 @@ def prioridad_busqueda(layer: str, color, props: dict) -> float:
     return round(base + min(max(altura, 0.0), 50.0) * 0.1, 1)
 
 
-def construir_titulo(lineas: list[tuple[float, str]]) -> str:
+def construir_titulo(
+    lineas: list[tuple[float, str]],
+    correcciones: dict[str, str] | None = None,
+) -> str:
     """Arma el nombre histórico de la ciudad desde los textos de título (capa 012)."""
     partes = []
     for _, texto in sorted(lineas, key=lambda t: -t[0]):
@@ -235,7 +279,10 @@ def construir_titulo(lineas: list[tuple[float, str]]) -> str:
             palabras.append(low)
         else:
             palabras.append(ACENTOS_TITULO.get(low, low.capitalize()))
-    return " ".join(palabras)
+    titulo = " ".join(palabras)
+    if correcciones:
+        titulo = correcciones.get(titulo, titulo)
+    return titulo
 
 
 def detectar_crs(con: duckdb.DuckDBPyConnection, parquet_path: Path) -> str:
@@ -421,7 +468,12 @@ def consultar_corte(con: duckdb.DuckDBPyConnection, carpeta: Path, crs: str, cfg
 
     for st in stats.values():
         st["area_ha"] = round(st["area_ha"], 1)
-    return features, stats, bounds, construir_titulo(titulo_lineas)
+    return (
+        features,
+        stats,
+        bounds,
+        construir_titulo(titulo_lineas, cfg.get("correcciones_titulo")),
+    )
 
 
 def main() -> None:
@@ -473,6 +525,8 @@ def main() -> None:
     }
     if cfg.get("slug"):
         meta["slug"] = cfg["slug"]
+    if cfg.get("aliases"):
+        meta["aliases"] = list(cfg["aliases"])
     busqueda: list[list] = []
     vistos_busqueda: set[tuple[str, str, str]] = set()
     catalogo: dict[str, dict] = {}
@@ -514,7 +568,7 @@ def main() -> None:
                 {
                     "layer": str(r[2]),
                     "nombre": reparar_texto(r[3]),
-                    "color": str(r[4]),
+                    "color": normalizar_color(r[4]),
                     "activo": bool(r[5]),
                     "tipo": r[6],
                 }

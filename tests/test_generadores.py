@@ -80,6 +80,32 @@ class TestGeneradores(unittest.TestCase):
             self.bd.normalizar_busqueda("  ESTACI¾N   CENTRAL "),
             "ESTACIÓN CENTRAL",
         )
+        self.assertEqual(
+            self.bd.construir_titulo([(1, "CIUDAD DE GUADALAJARA EN EL AÑO DE 1595")]),
+            "Ciudad de Guadalajara",
+        )
+        self.assertEqual(
+            self.bd.construir_titulo([(1, "CIUDAD DE MONTERREY EN EL AÑO DE 1765")]),
+            "Ciudad de Monterrey",
+        )
+        self.assertEqual(
+            self.bd.construir_titulo(
+                [(1, "CIUDAD MONTERREY EN EL AÑO DE 1993")],
+                self.bd.CIUDADES["MONTERRE"]["correcciones_titulo"],
+            ),
+            "Ciudad de Monterrey",
+        )
+        self.assertEqual(self.bd.reparar_texto("CIG■EÑA"), "CIGÜEÑA")
+        self.assertEqual(self.bd.reparar_texto("PING■INO"), "PINGÜINO")
+        self.assertEqual(self.bd.reparar_texto("PRIV. JAG■EY"), "PRIV. JAGÜEY")
+        self.assertEqual(self.bd.normalizar_color("249"), "7")
+        self.assertEqual(self.bd.normalizar_color("253"), "3")
+        self.assertEqual(self.bd.normalizar_color("251"), "5")
+        self.assertEqual(self.bd.normalizar_color("250"), "6")
+        self.assertEqual(self.bd.normalizar_color("221"), "35")
+        self.assertEqual(self.bd.normalizar_color("226"), "30")
+        self.assertEqual(self.bd.normalizar_color("241"), "15")
+        self.assertEqual(self.bd.normalizar_color("7"), "7")
         self.assertEqual(self.bd.construir_titulo([]), "")
 
     def test_grados(self):
@@ -139,23 +165,67 @@ class TestGeneradores(unittest.TestCase):
             )
         )
 
+        cfg_gdl = self.bd.CIUDADES["GUADALA"]
+        self.assertEqual(cfg_gdl["nombre"], "Guadalajara")
+        self.assertTrue(
+            self.bd.es_simbolo_arco("012", 666753.7, 2294100.9, cfg_gdl)
+        )
+        self.assertTrue(
+            self.bd.es_simbolo_polilinea(
+                "012", 2, 666300, 2292600, 668200, 2294200, cfg_gdl
+            )
+        )
+        self.assertFalse(
+            self.bd.es_simbolo_polilinea(
+                "100", 2, 666300, 2292600, 668200, 2294200, cfg_gdl, "01"
+            )
+        )
+        cfg_mty = self.bd.CIUDADES["MONTERRE"]
+        self.assertEqual(cfg_mty["nombre"], "Monterrey")
+        for corte, rect in [
+            ("01", (359220, 2855780, 360960, 2856180)),
+            ("07", (358760, 2859380, 360490, 2859780)),
+        ]:
+            x0, y0, x1, y1 = rect
+            self.assertTrue(
+                self.bd.es_simbolo_polilinea("012", 2, x0, y0, x1, y1, cfg_mty, corte)
+            )
+        self.assertFalse(
+            self.bd.es_simbolo_polilinea(
+                "012", 2, 358760, 2859380, 360490, 2859780, cfg_mty, "01"
+            )
+        )
+        self.assertEqual(
+            [(c["nombre"], c.get("aliases")) for c in self.bd.CIUDADES.values() if c.get("aliases")],
+            [
+                ("Mexicali", ("baja-california",)),
+                ("La Paz", ("baja-california-sur",)),
+                ("Saltillo", ("coahuila",)),
+                ("Hermosillo", ("sonora",)),
+            ],
+        )
+
     def test_indice_de_ciudades(self):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp)
             ciudades = [
-                ("SALTILLO", "Coahuila", None),
-                ("HERMOSIL", "Sonora", None),
-                ("CAMPECHE", "Campeche", None),
-                ("LAPAZ", "Baja California Sur", None),
-                ("MEXICALI", "Baja California", None),
-                ("AGUASCA", "Aguascalientes", None),
-                ("CDMX", "Ciudad de México", "cdmx"),
+                ("SALTILLO", "Saltillo", None, ["coahuila"]),
+                ("HERMOSIL", "Hermosillo", None, ["sonora"]),
+                ("CAMPECHE", "Campeche", None, None),
+                ("LAPAZ", "La Paz", None, ["baja-california-sur"]),
+                ("MEXICALI", "Mexicali", None, ["baja-california"]),
+                ("AGUASCA", "Aguascalientes", None, None),
+                ("CDMX", "Ciudad de México", "cdmx", None),
+                ("GUADALA", "Guadalajara", None, None),
+                ("MONTERRE", "Monterrey", None, None),
             ]
-            for localidad, nombre, slug in ciudades:
+            for localidad, nombre, slug, aliases in ciudades:
                 (out / localidad).mkdir()
                 meta = {"ciudad": nombre, "localidad": localidad}
                 if slug:
                     meta["slug"] = slug
+                if aliases:
+                    meta["aliases"] = aliases
                 (out / localidad / "meta.json.gz").write_bytes(
                     gzip.compress(json.dumps(meta).encode("utf-8"), mtime=0)
                 )
@@ -172,17 +242,19 @@ class TestGeneradores(unittest.TestCase):
                 indice,
                 [
                     {"id": "AGUASCA", "nombre": "Aguascalientes"},
-                    {"id": "MEXICALI", "nombre": "Baja California"},
-                    {"id": "LAPAZ", "nombre": "Baja California Sur"},
+                    {"id": "MEXICALI", "nombre": "Mexicali", "aliases": ["baja-california"]},
+                    {"id": "LAPAZ", "nombre": "La Paz", "aliases": ["baja-california-sur"]},
                     {"id": "CAMPECHE", "nombre": "Campeche"},
-                    {"id": "SALTILLO", "nombre": "Coahuila"},
-                    {"id": "HERMOSIL", "nombre": "Sonora"},
+                    {"id": "SALTILLO", "nombre": "Saltillo", "aliases": ["coahuila"]},
+                    {"id": "HERMOSIL", "nombre": "Hermosillo", "aliases": ["sonora"]},
                     {"id": "CDMX", "nombre": "Ciudad de México", "slug": "cdmx"},
+                    {"id": "GUADALA", "nombre": "Guadalajara"},
+                    {"id": "MONTERRE", "nombre": "Monterrey"},
                 ],
             )
             (out / "MEXICALI" / "meta.json.gz").write_bytes(
                 gzip.compress(
-                    json.dumps({"ciudad": "Baja California", "localidad": "OTRA"}).encode("utf-8"),
+                    json.dumps({"ciudad": "Mexicali", "localidad": "OTRA"}).encode("utf-8"),
                     mtime=0,
                 )
             )

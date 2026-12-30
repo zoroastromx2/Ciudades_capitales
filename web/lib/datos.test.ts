@@ -184,6 +184,7 @@ describe("validación de datos", () => {
         { id: "AGUASCA", nombre: "Aguascalientes" },
         { id: "MEXICALI", nombre: "Baja California" },
         { id: "CDMX", nombre: "Ciudad de México", slug: "cdmx" },
+        { id: "HERMOSIL", nombre: "Hermosillo", aliases: ["sonora"] },
       ]),
     ).toBe(true);
     expect(esCiudades([])).toBe(false);
@@ -196,6 +197,8 @@ describe("validación de datos", () => {
     ).toBe(false);
     expect(esCiudades([{ id: "CDMX", nombre: "Ciudad de México", slug: "" }])).toBe(false);
     expect(esCiudades([{ id: "CDMX", nombre: "Ciudad de México", slug: 1 }])).toBe(false);
+    expect(esCiudades([{ id: "HERMOSIL", nombre: "Hermosillo", aliases: [""] }])).toBe(false);
+    expect(esCiudades([{ id: "HERMOSIL", nombre: "Hermosillo", aliases: "sonora" }])).toBe(false);
     expect(esCiudades("AGUASCA")).toBe(false);
   });
 });

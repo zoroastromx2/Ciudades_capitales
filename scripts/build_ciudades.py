@@ -8,7 +8,10 @@ from pathlib import Path
 from publicacion import escribir_json_gz, leer_json_gz
 
 # Orden oficial de las entidades ya publicadas; las demás van al final por id.
-ORDEN = ["AGUASCA", "MEXICALI", "LAPAZ", "CAMPECHE", "SALTILLO", "HERMOSIL", "CDMX"]
+ORDEN = [
+    "AGUASCA", "MEXICALI", "LAPAZ", "CAMPECHE", "SALTILLO",
+    "HERMOSIL", "CDMX", "GUADALA", "MONTERRE",
+]
 
 
 def main() -> None:
@@ -33,6 +36,15 @@ def main() -> None:
             if not isinstance(meta["slug"], str) or not meta["slug"]:
                 raise SystemExit(f"slug inválido en {meta_path}")
             entrada["slug"] = meta["slug"]
+        if "aliases" in meta:
+            aliases = meta["aliases"]
+            if (
+                not isinstance(aliases, list)
+                or not aliases
+                or any(not isinstance(a, str) or not a for a in aliases)
+            ):
+                raise SystemExit(f"aliases inválidos en {meta_path}")
+            entrada["aliases"] = aliases
         ciudades.append(entrada)
     if not ciudades:
         raise SystemExit(f"No hay carpetas de ciudad con meta.json.gz en {out}")

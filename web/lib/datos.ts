@@ -164,6 +164,9 @@ export function esMeta(valor: unknown): valor is Meta {
     typeof valor.localidad === "string" &&
     (valor.slug === undefined ||
       (typeof valor.slug === "string" && valor.slug.length > 0)) &&
+    (valor.aliases === undefined ||
+      (Array.isArray(valor.aliases) &&
+        valor.aliases.every((a) => typeof a === "string" && a.length > 0))) &&
     typeof valor.crs_origen === "string" &&
     esBounds(valor.bounds) &&
     Array.isArray(valor.cortes) &&
@@ -207,6 +210,9 @@ export function esCiudades(valor: unknown): valor is CiudadResumen[] {
       !c.nombre ||
       (c.slug !== undefined &&
         (typeof c.slug !== "string" || !c.slug)) ||
+      (c.aliases !== undefined &&
+        (!Array.isArray(c.aliases) ||
+          c.aliases.some((a) => typeof a !== "string" || !a))) ||
       ids.has(c.id)
     ) {
       return false;
